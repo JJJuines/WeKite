@@ -47,7 +47,3 @@ fun ProxyBuilder<*>.buildClass(handler: InvocationHandler): Class<*> {
             }
         }
 }
-        }
-}
-        }
-}
