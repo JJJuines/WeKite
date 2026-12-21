@@ -53,22 +53,23 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
         }
     }
     private val classBaseSettingItem by dexClass(allowFailure = true) {
-        // 8.0.81 四轮迭代终版（每一轮真机数据均留档）：
-        //  R1 零命中：newtips.model 接口前缀包在 8.0.81 全池不存在；
-        //  R2 6 类多中（含 finder 视频号组件）：纯结构锚太宽；
-        //  R3 11 类多中（全 setting_new.settings 包内）：判据仍未触及本质；
-        //  R4（run#9 instrumentation 日志实锤）：multipleIndex=0 命中的 SettingGroupEmail 是
+        // 8.0.81 五轮迭代终版（每轮真机数据均留档，换版照抄方法论）：
+        //  R1 零命中：newtips.model 接口包在 8.0.81 全池不存在；
+        //  R2 6 类多中（裹挟 finder 视频号组件）：结构锚太宽；
+        //  R3 11 类多中（全 setting_new.settings 包内）：多中本身不是错——见 R4/R5；
+        //  R4（run#9 instrumentation 日志实锤）：任何具体 SettingGroupXxx 都是
         //     PUBLIC FINAL（0x0011）——ProxyBuilder 继承 final 类生成 _Proxy 时
-        //     java.lang.VerifyError: Superclass ... is declared final，createItem 段炸、
-        //     入口注入失败。dexdump 判据补漏：access flags 没进锚点设计是本 bug 直接原因。
-        //  终版对准唯一可继承点：抽象基座 lf4/a ——
-        //     PUBLIC ABSTRACT (0x0401)、Superclass 'Llf4/f;'、Interfaces 无、
-        //     <init>(Landroidx/appcompat/app/AppCompatActivity;)V + 两个 abstract String 方法 M8/N8。
-        //  命中它 = ProxyBuilder 的父类可继承（abstract 非 final），super 兜底行为来自正主基类，
-        //  语义与上游“BaseSettingItem”完全一致——这正是本锚自始要找的类。
-        //  兜底：allowFailure，0 命中置 placeholder，injectModern 被 runCatching 吞掉并打堆栈。
+        //     VerifyError "Superclass ... is declared final"，createItem 段炸。
+        //     结论：具体条目类全部不可继承，唯一可用父类在这族的抽象基座里。
+        //  R5（本报告）：superClass==lf4/f 圈中 lf4.a 与 lf4.e 两个抽象基座（dexdump 验证
+        //     lf4/e 同为 0x0401 PUBLIC ABSTRACT、超类 lf4/f、同构造签名）——仍差最后一刀。
+        //  区分钥匙（dexdump 措辞）：lf4/a 有两个 abstract-String 方法（M8/N8），
+        //     lf4/e 一个都没有（方法表只有 onDestroy/onResume/p8/clone）。
+        //     用 addMethod{ returnType=String, modifiers=ABSTRACT } 即唯一锁定 lf4/a。
+        //  注：R4 证明具体子类全 final，R5 证明锚已到基座层，本刀切完即唯一：
+        //     superClass lf4/f + <init>(AppCompatActivity) + abstract-String 方法。
+        //  兜底：allowFailure，0 命中置 placeholder，injectModern 被 runCatching 吞掉打堆栈。
         matcher {
-            // lf4/a 的类名锚：继承链顶点签名（超类 lf4/f 是这族 item 的通用父）
             superClass {
                 className("lf4.f")
             }
@@ -76,6 +77,12 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
             addMethod {
                 name = "<init>"
                 paramTypes("androidx.appcompat.app.AppCompatActivity")
+            }
+
+            // lf4/a 区别于 lf4/e 的唯一方法面差别：两个 abstract String 查询方法（M8/N8）
+            addMethod {
+                returnType = "java.lang.String"
+                modifiers = Modifier.ABSTRACT
             }
         }
     }
