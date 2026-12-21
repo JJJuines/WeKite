@@ -150,3 +150,29 @@ jobs:
           name: wekite-zygisk
           path: wekite-zygisk/release/*.zip
           if-no-files-found: error
+
+  release:
+    needs: build_zygisk
+    if: ${{ needs.build_zygisk.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download both artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Publish to GitHub Release (continuous)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: continuous
+          name: WeKite continuous build
+          body: |
+            Automated build from master (${{ github.sha }})
+            - WeKite LSPosed APK
+            - WeKite KSU/Zygisk module
+          files: |
+            artifacts/wekite-apk/**/*.apk
+            artifacts/wekite-zygisk/**/*.zip
+          make_latest: true
