@@ -1,0 +1,22 @@
+# ====================================================================
+# XPOSED ENTRY POINTS (Critical Startup)
+# ====================================================================
+Lcom/github/wekite/loader/entry/xp51/Xp51HookEntry;
+
+# ====================================================================
+# CORE APIs & INTERNAL HOOKING INTERFACES
+# ====================================================================
+Lcom/github/wekite/features/api/core/WeAppMsgApi;
+Lcom/github/wekite/features/api/core/WeConversationApi;
+Lcom/github/wekite/features/api/core/WeDatabaseApi;
+Lcom/github/wekite/features/api/core/WeDatabaseListenerApi;
+Lcom/github/wekite/features/api/core/WeMessageApi;
+Lcom/github/wekite/features/api/core/WeServiceApi;
+Lcom/github/wekite/features/api/core/WeUnsafeApi;
+
+# ====================================================================
+# NETWORK APIs & LISTENERS
+# ====================================================================
+Lcom/github/wekite/features/api/net/WeNetSceneApi;
+Lcom/github/wekite/features/api/net/WePacketHelper;
+Lcom/github/wekite/features/api/net/listener/WePacketDispatcher;

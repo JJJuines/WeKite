@@ -1,0 +1,7 @@
+id=${moduleId}
+name=${moduleName}
+version=${versionName}
+versionCode=${versionCode}
+author=SymonChu
+description=WeKite — Zygisk mode. WeChat Monet overlays (取色/气泡/圆角/底栏) + manage per-Android-user injection targets from the KernelSU WebUI.
+#updateJson=
