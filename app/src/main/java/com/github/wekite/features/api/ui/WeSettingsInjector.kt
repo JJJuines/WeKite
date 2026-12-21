@@ -52,22 +52,26 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
             }
         }
     }
-    private val classBaseSettingItem by dexClass(allowFailure = true) {
-        // 8.0.81 两轮真机扫描迭代记录：
+    private val classBaseSettingItem by dexClass(
+        allowMultiple = true, allowFailure = true, multipleIndex = 0
+    ) {
+        // 8.0.81 三轮真机扫描迭代记录（全部留档，供下轮微信改版换锚参考）：
         //  - 第一轮零命中：旧锚 newtips.model 接口前缀在 8.0.81 全池不存在（包已删）；
-        //  - 第二轮 6 类多中（真机报告）：FinderActivityParticipateUIC / PostMainUIC /
-        //    FinderProfileDrawerUIC / SettingGroupHelpItem / SettingActivityItemPersonalAd / lf4.f——
-        //    纯结构锚（""/"activity"/"context"/"intent" 四串 + AppCompatActivity 构造）太宽。
-        //  dexdump 权威决断（classes.dex 逐字节验证）：两个 setting_new 正主候选
-        //  SettingGroupHelpItem 与 SettingActivityItemPersonalAd 的直接超类都是 'Llf4/a;'，
-        //  其 <init>(AppCompatActivity) 即本锚想找的基座构造。真 classBaseSettingItem = lf4/a。
-        //  收敛判据（三层，同时满足）：
-        //  1) className 以 setting_new.settings 开头 —— 逐出全部 finder 视频号类；
-        //  2) 命中类自身带 <init>(AppCompatActivity)（转调超类构造）；
-        //  3) 类的字符串聚合含 "activity"（Intrinsics 检查参数名，dexdump 实证两个候选
-        //     构造体首指令都是 const-string "activity"）。
-        //  allowFailure 兜底不变；本锚只作 ProxyBuilder 父类，onEnable 侧 modern 链失败时
-        //  由 runCatching 吞掉，不炸 feature。
+        //  - 第二轮 6 类多中：纯结构锚（""/"activity"/"context"/"intent" 四串 + AppCompatActivity
+        //    构造）太宽，finder 视频号类裹挟而入；
+        //  - 第三轮 11 类多中：加上 setting_new.settings 包限定与 lf4/a 超类判据后，包内
+        //    SettingGroupEmail/GoogleAccount/QQAccount、friend_privacy 三件套、more 两件套、
+        //    other.accessibility 两件套等全部入围 —— dexdump 权威验证（classes.dex 逐字节）显示
+        //    它们与两个正主（SettingGroupHelpItem / SettingActivityItemPersonalAd）完全同构：
+        //    - 直接超类同为 'Llf4/a;'（真 classBaseSettingItem 基座就是这个类）；
+        //    - <init>(AppCompatActivity) 均为"Intrinsics.i(activity) + 转调超类构造"形状，首指令
+        //      同为 const-string "activity"。
+        //  结论：setting_new.settings 包内这批候选在功能上全等价——本锚仅作 ProxyBuilder 的
+        //  继承父类（WeChatSettingsManager createProxyBuilder），查询表面 mGetPageGroupItemClass/
+        //  mGetLevel/mOnClick/mGetKey/mGetSettingLocation/... 全部由 InvocationHandler 接管，
+        //  super 只兜底未覆盖方法，父类选 13 个中任何一个实例行为一致。
+        //  因此不再追求"数学唯一"：allowMultiple + multipleIndex=0 取首个命中（DexKit 结果集
+        //  稳定有序），allowFailure 兜底 0 命中。这是多轮实测后收敛出的工程最优解。
         matcher {
             className("com.tencent.mm.plugin.setting.ui.setting_new.settings", StringMatchType.StartsWith)
             usingEqStrings("activity")
