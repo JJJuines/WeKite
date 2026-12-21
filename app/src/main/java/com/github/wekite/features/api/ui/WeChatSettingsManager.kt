@@ -121,6 +121,16 @@ class WeChatSettingsManager(
                 mGetNameResId -> titleResId
                 mGetGroupNameResId -> if (spec.groupTitle != null) groupResId else null
 
+                // 【8.0.81 渲染链关键（nf4.g.b 反汇编实证，run#21）】
+                // 设置页组件装载：对"Repairer_Setting"名下每个类 c[0].newInstance(activity)
+                // -> if instanceOf te4.i -> map.put(instance.Z7(), instance)
+                // 我们此前未列 Z7 白名单 -> else 分支返回 "" -> map.put("", prox)
+                // -> 空分组名条目被渲染层静默丢弃（探针 158->159 已并入仍不显示的缺口就在这）。
+                // 修法：Z7() 返回我们 spec.title（与原生分组同名机制一致），条目即获得可见分组。
+                // Z7 语义见 dexdump SettingGroupAccountInfo::Z7->String（组名源），同时兜底
+                // 其它 String 方法（M8/N8 构造期路径在前面 else 分支已安全）。
+                "Z7" -> spec.title
+
                 // 处理开关独有方法
                 mGetSwitchState if spec.isSwitch -> {
                     spec.switchState?.invoke() ?: false
