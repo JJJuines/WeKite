@@ -205,45 +205,30 @@ class WeChatSettingsManager(
             method.hookAfterDirectly {
                 WeLogger.d("WeChatSettingsManager", "provider hook fired: ${method.name}() -> ${result?.javaClass?.simpleName}")
                 val originalMap = result as? Map<Any, Any> ?: return@hookAfterDirectly
-                // 8.0.81 探针升级（run#18）：打印原 map 的全部 key 与 value 尺寸，
-                // 以及我们条目要挂的 pageClass —— 下轮日志直接读出 key 不匹配的真因。
-                val keyDump = originalMap.keys.joinToString(",") { k ->
-                    "${k.javaClass.simpleName}@${Integer.toHexString(System.identityHashCode(k))}"
-                }
-                val valDump = originalMap.entries.joinToString(";") { (k, v) ->
-                    "$k -> " + when (v) {
-                        is Collection<*> -> "coll(${v.size})"
-                        else -> v.javaClass.simpleName
-                    }
-                }
-                WeLogger.d("WeChatSettingsManager", "provider map keys: [$keyDump]")
-                WeLogger.d("WeChatSettingsManager", "provider map vals: $valDump")
-                for (it2 in registeredItems) {
-                    WeLogger.d("WeChatSettingsManager", "our item pageClass: ${it2.spec.pageClass} parent=${it2.spec.parentClass} child=${it2.spec.childClass}")
-                }
-
+                // ── 8.0.81 探针 v2 实测（run#19 现场定格，四层雷最后一格）：
+                // x84.h.c() = SingletonMap { "Repairer_Setting" -> Collection(158) }
+                //   · key 是 String（修理器名），不是页类 —— 我们以 SettingGroupMain class 作 key
+                //     塞进去的条目对页面永远不可见（页面只取 String key 的集合渲染）。
+                //   · 修法（零猜测、按结构对号）：把 our proxyClass 直接并入"Repairer_Setting"
+                //     对应的现有集合 —— 与 158 个原生条目同容器，渲染必然带上我们。
+                //   · parent/child 锚（HeaderSearch/PersonalInfo）继续由 childClass hook 承担排序。
                 val mutMap = originalMap.toMutableMap()
 
-                val groupedByPage = registeredItems.groupBy { it.spec.pageClass ?: it.proxyClass }
-                for ((page, items) in groupedByPage) {
-                    val classesToAdd = items.map { it.proxyClass }
-                    val existingCollection = mutMap[page] as? Collection<Any>
-
-                    if (existingCollection != null) {
-                        val updatedSet = LinkedHashSet(existingCollection)
-                        updatedSet.addAll(classesToAdd)
-                        mutMap[page] = updatedSet
-                    } else {
-                        mutMap[page] = LinkedHashSet(classesToAdd)
-                    }
+                val firstCollectionEntry = originalMap.entries.firstOrNull { it.value is Collection<*> && it.value.isNotEmpty() }
+                val targetKey = firstCollectionEntry?.key
+                if (targetKey == null) {
+                    WeLogger.w("WeChatSettingsManager", "no collection-valued entry in provider map; skip merge")
+                    return@hookAfterDirectly
                 }
-                // 追加后的终态也打一份：确认我们的 key 是否落进 map
-                val ourPage: Any? = registeredItems.firstOrNull()?.spec?.pageClass
-                val ourVal = mutMap[ourPage]
+
+                val existing = (originalMap[targetKey] as? Collection<Any>) ?: emptyList()
+                val merged = LinkedHashSet(existing)
+                for (item in registeredItems) merged.add(item.proxyClass)
+                mutMap[targetKey] = merged
+
                 WeLogger.d(
                     "WeChatSettingsManager",
-                    "provider map after merge: keys=[${mutMap.keys.joinToString(",") { k -> k.javaClass.simpleName }}] " +
-                        "ourEntrySize=${(ourVal as? Collection<*>)?.size ?: -999}"
+                    "merged into key \"$targetKey\": collection grew ${existing.size} -> ${merged.size}"
                 )
                 result = mutMap
             }
