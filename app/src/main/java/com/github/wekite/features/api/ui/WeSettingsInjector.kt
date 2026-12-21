@@ -52,32 +52,25 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
             }
         }
     }
-    private val classBaseSettingItem by dexClass(
-        allowMultiple = true, allowFailure = true, multipleIndex = 0
-    ) {
-        // 8.0.81 三轮真机扫描迭代记录（全部留档，供下轮微信改版换锚参考）：
-        //  - 第一轮零命中：旧锚 newtips.model 接口前缀在 8.0.81 全池不存在（包已删）；
-        //  - 第二轮 6 类多中：纯结构锚（""/"activity"/"context"/"intent" 四串 + AppCompatActivity
-        //    构造）太宽，finder 视频号类裹挟而入；
-        //  - 第三轮 11 类多中：加上 setting_new.settings 包限定与 lf4/a 超类判据后，包内
-        //    SettingGroupEmail/GoogleAccount/QQAccount、friend_privacy 三件套、more 两件套、
-        //    other.accessibility 两件套等全部入围 —— dexdump 权威验证（classes.dex 逐字节）显示
-        //    它们与两个正主（SettingGroupHelpItem / SettingActivityItemPersonalAd）完全同构：
-        //    - 直接超类同为 'Llf4/a;'（真 classBaseSettingItem 基座就是这个类）；
-        //    - <init>(AppCompatActivity) 均为"Intrinsics.i(activity) + 转调超类构造"形状，首指令
-        //      同为 const-string "activity"。
-        //  结论：setting_new.settings 包内这批候选在功能上全等价——本锚仅作 ProxyBuilder 的
-        //  继承父类（WeChatSettingsManager createProxyBuilder），查询表面 mGetPageGroupItemClass/
-        //  mGetLevel/mOnClick/mGetKey/mGetSettingLocation/... 全部由 InvocationHandler 接管，
-        //  super 只兜底未覆盖方法，父类选 13 个中任何一个实例行为一致。
-        //  因此不再追求"数学唯一"：allowMultiple + multipleIndex=0 取首个命中（DexKit 结果集
-        //  稳定有序），allowFailure 兜底 0 命中。这是多轮实测后收敛出的工程最优解。
+    private val classBaseSettingItem by dexClass(allowFailure = true) {
+        // 8.0.81 四轮迭代终版（每一轮真机数据均留档）：
+        //  R1 零命中：newtips.model 接口前缀包在 8.0.81 全池不存在；
+        //  R2 6 类多中（含 finder 视频号组件）：纯结构锚太宽；
+        //  R3 11 类多中（全 setting_new.settings 包内）：判据仍未触及本质；
+        //  R4（run#9 instrumentation 日志实锤）：multipleIndex=0 命中的 SettingGroupEmail 是
+        //     PUBLIC FINAL（0x0011）——ProxyBuilder 继承 final 类生成 _Proxy 时
+        //     java.lang.VerifyError: Superclass ... is declared final，createItem 段炸、
+        //     入口注入失败。dexdump 判据补漏：access flags 没进锚点设计是本 bug 直接原因。
+        //  终版对准唯一可继承点：抽象基座 lf4/a ——
+        //     PUBLIC ABSTRACT (0x0401)、Superclass 'Llf4/f;'、Interfaces 无、
+        //     <init>(Landroidx/appcompat/app/AppCompatActivity;)V + 两个 abstract String 方法 M8/N8。
+        //  命中它 = ProxyBuilder 的父类可继承（abstract 非 final），super 兜底行为来自正主基类，
+        //  语义与上游“BaseSettingItem”完全一致——这正是本锚自始要找的类。
+        //  兜底：allowFailure，0 命中置 placeholder，injectModern 被 runCatching 吞掉并打堆栈。
         matcher {
-            className("com.tencent.mm.plugin.setting.ui.setting_new.settings", StringMatchType.StartsWith)
-            usingEqStrings("activity")
-
+            // lf4/a 的类名锚：继承链顶点签名（超类 lf4/f 是这族 item 的通用父）
             superClass {
-                usingEqStrings("", "activity", "context", "intent")
+                className("lf4.f")
             }
 
             addMethod {
