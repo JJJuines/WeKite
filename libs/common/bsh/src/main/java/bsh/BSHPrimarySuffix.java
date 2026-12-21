@@ -185,11 +185,23 @@ public class BSHPrimarySuffix extends SimpleNode
                     return new LHS(obj, field);
                 }
                 else try {
-                    return Reflect.getObjectFieldValue( obj, field );
-                } catch (ReflectError e) {
+                    JavaFieldHookParam fieldHook = new JavaFieldHookParam(
+                        obj.getClass(), field, null,
+                        null, null, JavaFieldHookParam.ACCESS_READ,
+                        false, Thread.currentThread().getStackTrace());
+                    Interpreter.bshHookManager.fireBeforeJavaField(fieldHook);
+                    if (fieldHook.isIntercepted())
+                        return fieldHook.getReturnValue();
+
+                    Object fieldResult = Reflect.getObjectFieldValue( obj, field );
+
+                    fieldHook.setReturnValue(fieldResult);
+                    Interpreter.bshHookManager.fireAfterJavaField(fieldHook);
+                    return fieldHook.getReturnValue();
+                } catch (Throwable t) {
                     try {
                         return Reflect.getObjectProperty( obj, field );
-                    } catch (ReflectError ignored) {
+                    } catch (Throwable tt) {
                         return Primitive.VOID;
                     }
                 }
@@ -203,8 +215,20 @@ public class BSHPrimarySuffix extends SimpleNode
             // Validate if can invoke this method
             Interpreter.mainSecurityGuard.canInvokeMethod(obj, field, oa);
 
-            return Reflect.invokeObjectMethod(
+            Class<?>[] paramTypes = Types.getTypes(oa);
+            JavaMethodHookParam hookParam = new JavaMethodHookParam(
+                obj.getClass(), field, paramTypes, oa,
+                null, null, false, Thread.currentThread().getStackTrace());
+            Interpreter.bshHookManager.fireBeforeJavaMethod(hookParam);
+            if (hookParam.isIntercepted())
+                return hookParam.getReturnValue();
+
+            Object result2 = Reflect.invokeObjectMethod(
                 obj, field, oa, interpreter, callstack, this );
+
+            hookParam.setReturnValue(result2);
+            Interpreter.bshHookManager.fireAfterJavaMethod(hookParam);
+            return hookParam.getReturnValue();
         } catch (UtilEvalError e1) {
             throw e1.toEvalError(this, callstack);
         }

@@ -257,21 +257,13 @@ public final class MainSecurityGuard {
             return !(thisArg instanceof MainSecurityGuard);
         }
 
-        public boolean canGetField(Object thisArg, String fieldName) {
-            return !(thisArg instanceof MainSecurityGuard);
-        }
-
         public boolean canSetStaticField(Class<?> _class, String fieldName, Object value) {
-            if (Interpreter.class.isAssignableFrom(_class)
-                    && fieldName.equals("mainSecurityGuard"))
-                return false;
+            if (_class == Interpreter.class && fieldName.equals("mainSecurityGuard")) return false;
             return true;
         }
 
         public boolean canGetStaticField(Class<?> _class, String fieldName) {
-            if (Interpreter.class.isAssignableFrom(_class)
-                    && fieldName.equals("mainSecurityGuard"))
-                return false;
+            if (_class == Interpreter.class && fieldName.equals("mainSecurityGuard")) return false;
             return true;
         }
 

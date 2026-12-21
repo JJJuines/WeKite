@@ -290,6 +290,16 @@ public class NameSpace
         // primitives should have been wrapped
         if (value == null)
             value = Primitive.NULL; // So then wrap it
+
+        VariableHookParam hookParam = new VariableHookParam(
+            name, null, value, null,
+            VariableHookParam.ACCESS_WRITE,
+            false, Thread.currentThread().getStackTrace());
+        Interpreter.bshHookManager.fireBeforeVariable(hookParam);
+        if (hookParam.isIntercepted())
+            return null;
+        value = hookParam.getValue();
+
         // Locate the variable definition if it exists.
         final Variable existing = this.getVariableImpl(name, recurse);
         // Found an existing variable here (or above if recurse allowed)
@@ -373,12 +383,22 @@ public class NameSpace
      * @param recurse determines whether we will search for the variable in our
      *        parent's scope before assigning locally.
      * @throws UtilEvalError the util eval error */
-    void setVariableOrProperty(final String name, final Object value,
+    void setVariableOrProperty(final String name, Object value,
             final boolean strictJava, final boolean recurse)
             throws UtilEvalError {
         // primitives should have been wrapped
         if (value == null)
             throw new InterpreterError("null variable value");
+
+        VariableHookParam hookParam = new VariableHookParam(
+            name, null, value, null,
+            VariableHookParam.ACCESS_WRITE,
+            false, Thread.currentThread().getStackTrace());
+        Interpreter.bshHookManager.fireBeforeVariable(hookParam);
+        if (hookParam.isIntercepted())
+            return;
+        value = hookParam.getValue();
+
         // Locate the variable definition if it exists.
         final Variable existing = this.getVariableImpl(name, recurse);
         // Found an existing variable here (or above if recurse allowed)
@@ -644,7 +664,17 @@ public class NameSpace
             throws UtilEvalError {
         final Variable var = this.getVariableImpl(name, recurse);
         Interpreter.debug("Get variable: ", name, " = ", var);
-        return this.unwrapVariable(var);
+        if (var == null)
+            return Primitive.VOID;
+        Object result = this.unwrapVariable(var);
+        VariableHookParam hookParam = new VariableHookParam(
+            name, var.getType(), null, result,
+            VariableHookParam.ACCESS_READ,
+            false, Thread.currentThread().getStackTrace());
+        Interpreter.bshHookManager.fireBeforeVariable(hookParam);
+        if (hookParam.isIntercepted())
+            return hookParam.getReturnValue();
+        return result;
     }
 
     /** Locate a variable and return the Variable object with optional recursion

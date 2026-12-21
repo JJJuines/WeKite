@@ -57,16 +57,11 @@ class Reflect<T>(private val clazz: Class<T>) {
 
     fun lastMethod(): ReflectedMethod<T> = lastMethod { }
 
-    /**
-     * Invokes the first method named [name]. Like [ReflectedMethod.invoke]: pass the receiver as the
-     * first argument for an instance method, and no receiver for a static method.
-     * [superclass] defaults to [Reflekt.defaults].
-     */
-    fun invokeMethod(name: String, vararg args: Any?, superclass: Boolean? = null): Any? {
+    fun invokeMethod(name: String, instance: T?, vararg args: Any?, superclass: Boolean = false): Any? {
         return firstMethod {
             this.name = name
-            if (superclass != null) superclass(superclass)
-        }.invoke(*args)
+            superclass(superclass)
+        }.invokeStatic(*args)
     }
 
     // ==================== Fields ====================
@@ -104,20 +99,18 @@ class Reflect<T>(private val clazz: Class<T>) {
 
     fun lastField(): ReflectedField<T> = lastField { }
 
-    /** Reads the static field named [name]. [superclass] defaults to [Reflekt.defaults]. */
-    fun getField(name: String, superclass: Boolean? = null): Any? {
+    fun getField(name: String, superclass: Boolean = false): Any? {
         return firstField {
             this.name = name
-            if (superclass != null) superclass(superclass)
-        }.get()
+            superclass(superclass)
+        }.getStatic()
     }
 
-    /** Writes the static field named [name]. [superclass] defaults to [Reflekt.defaults]. */
-    fun setField(name: String, value: Any?, superclass: Boolean? = null) {
+    fun setField(name: String, value: Any?, superclass: Boolean = false) {
         firstField {
             this.name = name
-            if (superclass != null) superclass(superclass)
-        }.set(value)
+            superclass(superclass)
+        }.setStatic(value)
     }
 
     // ==================== Constructors ====================
@@ -174,10 +167,10 @@ class Reflect<T>(private val clazz: Class<T>) {
     }
 
     private fun actualResolveMethod(spec: MethodSpec): ReflectedMethod<T>? =
-        methodSource(spec.superclass).firstOrNull { spec.matches(it) }?.let { ReflectedMethod<T>(it, spec.compiled) }
+        methodSource(spec.superclass).firstOrNull { spec.matches(it) }?.let { ReflectedMethod(it) }
 
     private fun actualResolveMethods(spec: MethodSpec): List<ReflectedMethod<T>> =
-        methodSource(spec.superclass).filter { spec.matches(it) }.map { ReflectedMethod<T>(it, spec.compiled) }.toList()
+        methodSource(spec.superclass).filter { spec.matches(it) }.map { ReflectedMethod<T>(it) }.toList()
 
     private fun methodSource(superclass: Boolean): Sequence<Method> =
         if (superclass) superclassSequence(clazz) { it.declaredMethods }
@@ -192,7 +185,7 @@ class Reflect<T>(private val clazz: Class<T>) {
     }
 
     private fun actualResolveLastMethod(spec: MethodSpec): ReflectedMethod<T>? =
-        methodSource(spec.superclass).lastOrNull { spec.matches(it) }?.let { ReflectedMethod<T>(it, spec.compiled) }
+        methodSource(spec.superclass).lastOrNull { spec.matches(it) }?.let { ReflectedMethod(it) }
 
     // ==================== Field resolution ====================
 
@@ -213,10 +206,10 @@ class Reflect<T>(private val clazz: Class<T>) {
     }
 
     private fun actualResolveField(spec: FieldSpec): ReflectedField<T>? =
-        fieldSource(spec.superclass).firstOrNull { spec.matches(it) }?.let { ReflectedField<T>(it, spec.compiled) }
+        fieldSource(spec.superclass).firstOrNull { spec.matches(it) }?.let { ReflectedField(it) }
 
     private fun actualResolveFields(spec: FieldSpec): List<ReflectedField<T>> =
-        fieldSource(spec.superclass).filter { spec.matches(it) }.map { ReflectedField<T>(it, spec.compiled) }.toList()
+        fieldSource(spec.superclass).filter { spec.matches(it) }.map { ReflectedField<T>(it) }.toList()
 
     private fun fieldSource(superclass: Boolean): Sequence<Field> =
         if (superclass) superclassSequence(clazz) { it.declaredFields }
@@ -231,7 +224,7 @@ class Reflect<T>(private val clazz: Class<T>) {
     }
 
     private fun actualResolveLastField(spec: FieldSpec): ReflectedField<T>? =
-        fieldSource(spec.superclass).lastOrNull { spec.matches(it) }?.let { ReflectedField<T>(it, spec.compiled) }
+        fieldSource(spec.superclass).lastOrNull { spec.matches(it) }?.let { ReflectedField(it) }
 
     // ==================== Constructor resolution ====================
 
@@ -254,13 +247,13 @@ class Reflect<T>(private val clazz: Class<T>) {
     @Suppress("UNCHECKED_CAST")
     private fun actualResolveConstructor(spec: ConstructorSpec): ReflectedConstructor<T>? =
         constructorSource(spec.superclass).firstOrNull { spec.matches(it) }?.let {
-            ReflectedConstructor(it as Constructor<T>, spec.compiled)
+            ReflectedConstructor(it as Constructor<T>)
         }
 
     @Suppress("UNCHECKED_CAST")
     private fun actualResolveConstructors(spec: ConstructorSpec): List<ReflectedConstructor<T>> =
         constructorSource(spec.superclass).filter { spec.matches(it) }.map {
-            ReflectedConstructor(it as Constructor<T>, spec.compiled)
+            ReflectedConstructor(it as Constructor<T>)
         }.toList()
 
     private fun constructorSource(superclass: Boolean): Sequence<Constructor<*>> =
@@ -278,7 +271,7 @@ class Reflect<T>(private val clazz: Class<T>) {
     @Suppress("UNCHECKED_CAST")
     private fun actualResolveLastConstructor(spec: ConstructorSpec): ReflectedConstructor<T>? =
         constructorSource(spec.superclass).lastOrNull { spec.matches(it) }?.let {
-            ReflectedConstructor(it as Constructor<T>, spec.compiled)
+            ReflectedConstructor(it as Constructor<T>)
         }
 
     // ==================== Utility ====================
@@ -305,38 +298,37 @@ class InstanceReflect<T : Any>(private val instance: T) {
 
     fun firstMethod(config: MethodSpec.() -> Unit): InstanceReflectedMethod<T> {
         val rm = reflect.firstMethod(config)
-        return InstanceReflectedMethod(instance, rm.self, rm.access)
+        return InstanceReflectedMethod(instance, rm.self)
     }
 
     fun firstMethodOrNull(config: MethodSpec.() -> Unit): InstanceReflectedMethod<T>? {
         val rm = reflect.firstMethodOrNull(config) ?: return null
-        return InstanceReflectedMethod(instance, rm.self, rm.access)
+        return InstanceReflectedMethod(instance, rm.self)
     }
 
     fun firstMethod(): InstanceReflectedMethod<T> = firstMethod { }
 
     fun methods(config: MethodSpec.() -> Unit): List<InstanceReflectedMethod<T>> =
-        reflect.methods(config).map { InstanceReflectedMethod(instance, it.self, it.access) }
+        reflect.methods(config).map { InstanceReflectedMethod(instance, it.self) }
 
     fun methods(): List<InstanceReflectedMethod<T>> = methods { }
 
     fun lastMethod(config: MethodSpec.() -> Unit): InstanceReflectedMethod<T> {
         val rm = reflect.lastMethod(config)
-        return InstanceReflectedMethod(instance, rm.self, rm.access)
+        return InstanceReflectedMethod(instance, rm.self)
     }
 
     fun lastMethodOrNull(config: MethodSpec.() -> Unit): InstanceReflectedMethod<T>? {
         val rm = reflect.lastMethodOrNull(config) ?: return null
-        return InstanceReflectedMethod(instance, rm.self, rm.access)
+        return InstanceReflectedMethod(instance, rm.self)
     }
 
     fun lastMethod(): InstanceReflectedMethod<T> = lastMethod { }
 
-    /** Invokes the first method named [name] on the instance. [superclass] defaults to [Reflekt.defaults]. */
-    fun invokeMethod(name: String, vararg args: Any?, superclass: Boolean? = null): Any? {
+    fun invokeMethod(name: String, vararg args: Any?, superclass: Boolean = false): Any? {
         return firstMethod {
             this.name = name
-            if (superclass != null) superclass(superclass)
+            superclass(superclass)
         }.invoke(*args)
     }
 
@@ -344,46 +336,44 @@ class InstanceReflect<T : Any>(private val instance: T) {
 
     fun firstField(config: FieldSpec.() -> Unit): InstanceReflectedField<T> {
         val rf = reflect.firstField(config)
-        return InstanceReflectedField(instance, rf.self, rf.access)
+        return InstanceReflectedField(instance, rf.self)
     }
 
     fun firstFieldOrNull(config: FieldSpec.() -> Unit): InstanceReflectedField<T>? {
         val rf = reflect.firstFieldOrNull(config) ?: return null
-        return InstanceReflectedField(instance, rf.self, rf.access)
+        return InstanceReflectedField(instance, rf.self)
     }
 
     fun firstField(): InstanceReflectedField<T> = firstField { }
 
     fun fields(config: FieldSpec.() -> Unit): List<InstanceReflectedField<T>> =
-        reflect.fields(config).map { InstanceReflectedField(instance, it.self, it.access) }
+        reflect.fields(config).map { InstanceReflectedField(instance, it.self) }
 
     fun fields(): List<InstanceReflectedField<T>> = fields { }
 
     fun lastField(config: FieldSpec.() -> Unit): InstanceReflectedField<T> {
         val rf = reflect.lastField(config)
-        return InstanceReflectedField(instance, rf.self, rf.access)
+        return InstanceReflectedField(instance, rf.self)
     }
 
     fun lastFieldOrNull(config: FieldSpec.() -> Unit): InstanceReflectedField<T>? {
         val rf = reflect.lastFieldOrNull(config) ?: return null
-        return InstanceReflectedField(instance, rf.self, rf.access)
+        return InstanceReflectedField(instance, rf.self)
     }
 
     fun lastField(): InstanceReflectedField<T> = lastField { }
 
-    /** Reads the field named [name] on the instance. [superclass] defaults to [Reflekt.defaults]. */
-    fun getField(name: String, superclass: Boolean? = null): Any? {
+    fun getField(name: String, superclass: Boolean = false): Any? {
         return firstField {
             this.name = name
-            if (superclass != null) superclass(superclass)
+            superclass(superclass)
         }.get()
     }
 
-    /** Writes the field named [name] on the instance. [superclass] defaults to [Reflekt.defaults]. */
-    fun setField(name: String, value: Any?, superclass: Boolean? = null) {
+    fun setField(name: String, value: Any?, superclass: Boolean = true) {
         firstField {
             this.name = name
-            if (superclass != null) superclass(superclass)
+            superclass(superclass)
         }.set(value)
     }
 
@@ -391,29 +381,29 @@ class InstanceReflect<T : Any>(private val instance: T) {
 
     fun firstConstructor(config: ConstructorSpec.() -> Unit): InstanceReflectedConstructor<T> {
         val rc = reflect.firstConstructor(config)
-        return InstanceReflectedConstructor(instance, rc.self, rc.access)
+        return InstanceReflectedConstructor(instance, rc.self)
     }
 
     fun firstConstructorOrNull(config: ConstructorSpec.() -> Unit): InstanceReflectedConstructor<T>? {
         val rc = reflect.firstConstructorOrNull(config) ?: return null
-        return InstanceReflectedConstructor(instance, rc.self, rc.access)
+        return InstanceReflectedConstructor(instance, rc.self)
     }
 
     fun firstConstructor(): InstanceReflectedConstructor<T> = firstConstructor { }
 
     fun constructors(config: ConstructorSpec.() -> Unit): List<InstanceReflectedConstructor<T>> =
-        reflect.constructors(config).map { InstanceReflectedConstructor(instance, it.self, it.access) }
+        reflect.constructors(config).map { InstanceReflectedConstructor(instance, it.self) }
 
     fun constructors(): List<InstanceReflectedConstructor<T>> = constructors { }
 
     fun lastConstructor(config: ConstructorSpec.() -> Unit): InstanceReflectedConstructor<T> {
         val rc = reflect.lastConstructor(config)
-        return InstanceReflectedConstructor(instance, rc.self, rc.access)
+        return InstanceReflectedConstructor(instance, rc.self)
     }
 
     fun lastConstructorOrNull(config: ConstructorSpec.() -> Unit): InstanceReflectedConstructor<T>? {
         val rc = reflect.lastConstructorOrNull(config) ?: return null
-        return InstanceReflectedConstructor(instance, rc.self, rc.access)
+        return InstanceReflectedConstructor(instance, rc.self)
     }
 
     fun lastConstructor(): InstanceReflectedConstructor<T> = lastConstructor { }

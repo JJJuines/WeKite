@@ -73,6 +73,11 @@ object ChatPageLifecycle {
     private val NON_CHAT_HOSTS = listOf(
         "chatroom.ui.ChatroomInfoUI",       // 群设置页
         "profile.ui.ContactInfoUI",         // 联系人资料页
-        "ui.chatting.ChattingInfoUI",       // 单聊聊天详情页（用户宿主可能不存在，防御性排除）
+        "ui.chatting.ChattingInfoUI",       // 单聊聊天详情页（老版命名，7.x-8.0.7x）
+        // 8.0.81 实测：单聊聊天详情页类迁移为 com.tencent.mm.ui.SingleChatInfoUI
+        // （"Lcom/tencent/mm/ui/SingleChatInfoUI;" 在 classes/classes10 两 dex 均存在；
+        //  老名 ui.chatting.ChattingInfoUI 在 8.0.81 全 18 个 dex 均无，仅游戏 protobuf
+        //  autogen 出现 ChattingInfo，无任何 UI 类）。
+        "ui.SingleChatInfoUI",
     )
 }

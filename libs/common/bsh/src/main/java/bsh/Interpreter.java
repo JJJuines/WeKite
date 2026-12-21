@@ -50,7 +50,6 @@ import javax.crypto.SecretKey;
 import bsh.module.BshModule;
 import bsh.preprocess.AnnotationIgnorePreprocess;
 import bsh.preprocess.DefaultArgsDesugar;
-import bsh.preprocess.GenericPreprocessor;
 import bsh.preprocess.KtStringTemplate;
 import bsh.security.MainSecurityGuard;
 import bsh.snapshot.BshSnapshot;
@@ -165,6 +164,9 @@ public class Interpreter
 
     /** It's the main security guard used by all instances of the Interpreter to prevent the execution of dangerous code */
     public static final MainSecurityGuard mainSecurityGuard = new MainSecurityGuard();
+
+    /** Hook manager for intercepting method/field/variable access from script code. */
+    public static final BshHookManager bshHookManager = new BshHookManager();
 
     /** The name of the file or other source that this interpreter is reading */
     String sourceFileInfo;
@@ -1019,7 +1021,6 @@ public class Interpreter
         rewritten = AnnotationIgnorePreprocess.rewrite(rewritten);
         rewritten = DefaultArgsDesugar.rewrite(rewritten);
         rewritten = KtStringTemplate.rewrite(rewritten);
-        rewritten = GenericPreprocessor.rewrite(rewritten);
         return rewritten;
     }
 

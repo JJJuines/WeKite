@@ -390,7 +390,16 @@ class Name implements java.io.Serializable
             try {
                 Interpreter.debug("Name call to getStaticFieldValue, class: ",
                         clas, ", field:", field);
-                obj = Reflect.getStaticFieldValue(clas, field);
+
+                JavaFieldHookParam fieldHook = new JavaFieldHookParam(
+                    clas, field, null,
+                    null, null, JavaFieldHookParam.ACCESS_READ,
+                    false, Thread.currentThread().getStackTrace());
+                Interpreter.bshHookManager.fireBeforeJavaField(fieldHook);
+                if (fieldHook.isIntercepted())
+                    obj = fieldHook.getReturnValue();
+                else
+                    obj = Reflect.getStaticFieldValue(clas, field);
             } catch( ReflectError e ) {
                 Interpreter.debug("field reflect error: ", e);
             }
@@ -444,8 +453,19 @@ class Name implements java.io.Serializable
         // Check for field on object
         // Note: could eliminate throwing the exception somehow
         try {
+            JavaFieldHookParam fieldHook = new JavaFieldHookParam(
+                evalBaseObject.getClass(), field, null,
+                null, null, JavaFieldHookParam.ACCESS_READ,
+                false, Thread.currentThread().getStackTrace());
+            Interpreter.bshHookManager.fireBeforeJavaField(fieldHook);
+            if (fieldHook.isIntercepted())
+                return completeRound( field, suffix(evalName), fieldHook.getReturnValue() );
+
             Object obj = Reflect.getObjectFieldValue(evalBaseObject, field);
-            return completeRound( field, suffix(evalName), obj );
+
+            fieldHook.setReturnValue(obj);
+            Interpreter.bshHookManager.fireAfterJavaField(fieldHook);
+            return completeRound( field, suffix(evalName), fieldHook.getReturnValue() );
         } catch(ReflectError e) { /* not a field */ }
 
         Object obj = Reflect.getObjectProperty(evalBaseObject, field);
@@ -797,8 +817,20 @@ class Name implements java.io.Serializable
             // Validate if can invoke this static method
             Interpreter.mainSecurityGuard.canInvokeStaticMethod(classOfStaticMethod, methodName, args);
 
-            return Reflect.invokeStaticMethod(
+            Class<?>[] paramTypes = Types.getTypes(args);
+            JavaMethodHookParam hookParam = new JavaMethodHookParam(
+                classOfStaticMethod, methodName, paramTypes, args,
+                null, null, false, Thread.currentThread().getStackTrace());
+            Interpreter.bshHookManager.fireBeforeJavaMethod(hookParam);
+            if (hookParam.isIntercepted())
+                return hookParam.getReturnValue();
+
+            Object result = Reflect.invokeStaticMethod(
                 bcm, classOfStaticMethod, methodName, args, callerInfo );
+
+            hookParam.setReturnValue(result);
+            Interpreter.bshHookManager.fireAfterJavaMethod(hookParam);
+            return hookParam.getReturnValue();
         }
 
         if ( !Name.isCompound(value) )
@@ -827,8 +859,20 @@ class Name implements java.io.Serializable
                 // Validate if can invoke this method
                 Interpreter.mainSecurityGuard.canInvokeMethod(instance, methodName, args);
 
-                return ClassGenerator.getClassGenerator()
+                Class<?>[] paramTypes = Types.getTypes(args);
+                JavaMethodHookParam hookParam = new JavaMethodHookParam(
+                    instance.getClass(), methodName, paramTypes, args,
+                    null, null, false, Thread.currentThread().getStackTrace());
+                Interpreter.bshHookManager.fireBeforeJavaMethod(hookParam);
+                if (hookParam.isIntercepted())
+                    return hookParam.getReturnValue();
+
+                Object result = ClassGenerator.getClassGenerator()
                     .invokeSuperclassMethod( bcm, instance, classStatic, methodName, args );
+
+                hookParam.setReturnValue(result);
+                Interpreter.bshHookManager.fireAfterJavaMethod(hookParam);
+                return hookParam.getReturnValue();
             }
         }
 
@@ -862,8 +906,20 @@ class Name implements java.io.Serializable
             Interpreter.mainSecurityGuard.canInvokeMethod(obj, methodName, args);
 
             // found an object and it's not an undefined variable
-            return Reflect.invokeObjectMethod(
+            Class<?>[] paramTypes = Types.getTypes(args);
+            JavaMethodHookParam hookParam = new JavaMethodHookParam(
+                obj.getClass(), methodName, paramTypes, args,
+                null, null, false, Thread.currentThread().getStackTrace());
+            Interpreter.bshHookManager.fireBeforeJavaMethod(hookParam);
+            if (hookParam.isIntercepted())
+                return hookParam.getReturnValue();
+
+            Object result = Reflect.invokeObjectMethod(
                 obj, methodName, args, interpreter, callstack, callerInfo );
+
+            hookParam.setReturnValue(result);
+            Interpreter.bshHookManager.fireAfterJavaMethod(hookParam);
+            return hookParam.getReturnValue();
         }
 
         // It's a class
@@ -883,7 +939,19 @@ class Name implements java.io.Serializable
         // Validate if can invoke this static method
         Interpreter.mainSecurityGuard.canInvokeStaticMethod(clas, methodName, args);
 
-        return Reflect.invokeStaticMethod( bcm, clas, methodName, args, callerInfo );
+        Class<?>[] paramTypes = Types.getTypes(args);
+        JavaMethodHookParam hookParam = new JavaMethodHookParam(
+            clas, methodName, paramTypes, args,
+            null, null, false, Thread.currentThread().getStackTrace());
+        Interpreter.bshHookManager.fireBeforeJavaMethod(hookParam);
+        if (hookParam.isIntercepted())
+            return hookParam.getReturnValue();
+
+        Object result = Reflect.invokeStaticMethod( bcm, clas, methodName, args, callerInfo );
+
+        hookParam.setReturnValue(result);
+        Interpreter.bshHookManager.fireAfterJavaMethod(hookParam);
+        return hookParam.getReturnValue();
     }
 
     /**
@@ -931,6 +999,14 @@ class Name implements java.io.Serializable
 
         // If defined, invoke it
         if ( meth != null ) {
+            LocalMethodHookParam hookParam = new LocalMethodHookParam(
+                methodName, argTypes, args, meth.getReturnType(),
+                null, false, Thread.currentThread().getStackTrace());
+
+            Interpreter.bshHookManager.fireBeforeLocalMethod(hookParam);
+            if (hookParam.isIntercepted())
+                return hookParam.getReturnValue();
+
             // whether to use callstack.top or new child of declared name space
             // enables late binding for closures and namespace chaining #676
             boolean overrideChild = !namespace.isMethod
@@ -939,7 +1015,12 @@ class Name implements java.io.Serializable
                     && !namespace.getParent().isClass
                     && !noOverride.matcher(meth.getName()).matches();
 
-            return meth.invoke( args, interpreter, callstack, callerInfo, overrideChild, extensionReceiver );
+            Object result = meth.invoke( args, interpreter, callstack, callerInfo,
+                                         overrideChild, extensionReceiver );
+
+            hookParam.setReturnValue(result);
+            Interpreter.bshHookManager.fireAfterLocalMethod(hookParam);
+            return hookParam.getReturnValue();
         }
 
         // Look for a BeanShell command

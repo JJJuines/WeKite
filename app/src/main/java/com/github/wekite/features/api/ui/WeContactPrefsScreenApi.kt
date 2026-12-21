@@ -69,10 +69,12 @@ object WeContactPrefsScreenApi : ApiFeature() {
         val targetClassNames = listOf(
             "com.tencent.mm.plugin.profile.ui.ContactInfoUI",
             "com.tencent.mm.chatroom.ui.ChatroomInfoUI",
-            // 单聊「聊天详情」页：用户 2026-09-28 反馈单聊详情页没有 AI 开关（群详情有）。
-            // 2026-09-29 真机日志：v3.50 推断的 com.tencent.mm.ui.chatting.ChattingInfoUI 不存在于
-            // 用户宿主（NoClassDefFoundError）。真实类名待日志定位，先保留探测。
+            // 单聊「聊天详情」页：8.0.81 实测类名已从 ui.chatting.ChattingInfoUI 迁移为
+            // com.tencent.mm.ui.SingleChatInfoUI（离线扫描 8.0.81 (3240) 全部 18 个 dex 确认：
+            // 老名无任何类型描述符命中，新名在 classes.dex 与 classes10.dex 均出现）。
+            // 两个名字都挂，老宿主继续用老名，8.0.81+ 自动命中新名。
             "com.tencent.mm.ui.chatting.ChattingInfoUI",
+            "com.tencent.mm.ui.SingleChatInfoUI",
         )
         val loader = ContactInfoUI::class.java.classLoader
         targetClassNames.forEach { name ->

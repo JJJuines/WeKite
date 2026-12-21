@@ -173,8 +173,22 @@ class LHS implements ParserConstants, Serializable {
             return nameSpace.getVariableOrProperty( varName, null );
 
         if ( type == FIELD ) try {
-            return Objects.requireNonNull(field,
-                "get value, field cannot be null").invoke(object);
+            Invocable inv = Objects.requireNonNull(field,
+                "get value, field cannot be null");
+            Class<?> declClass = isStatic() ? inv.getDeclaringClass() : object.getClass();
+            JavaFieldHookParam fieldHook = new JavaFieldHookParam(
+                declClass, inv.getName(), inv.getReturnType(),
+                null, null, JavaFieldHookParam.ACCESS_READ,
+                false, Thread.currentThread().getStackTrace());
+            Interpreter.bshHookManager.fireBeforeJavaField(fieldHook);
+            if (fieldHook.isIntercepted())
+                return fieldHook.getReturnValue();
+
+            Object result = inv.invoke(object);
+
+            fieldHook.setReturnValue(result);
+            Interpreter.bshHookManager.fireAfterJavaField(fieldHook);
+            return fieldHook.getReturnValue();
         } catch( ReflectiveOperationException e2 ) {
             throw new UtilEvalError("Can't read field: " + field, e2);
         }
@@ -281,8 +295,19 @@ class LHS implements ParserConstants, Serializable {
             else
                 Interpreter.mainSecurityGuard.canSetField(object, field.getName(), val);
 
+            Class<?> declClass = isStatic() ? field.getDeclaringClass() : object.getClass();
+            JavaFieldHookParam fieldHook = new JavaFieldHookParam(
+                declClass, field.getName(), field.getReturnType(),
+                val, null, JavaFieldHookParam.ACCESS_WRITE,
+                false, Thread.currentThread().getStackTrace());
+            Interpreter.bshHookManager.fireBeforeJavaField(fieldHook);
+            if (fieldHook.isIntercepted())
+                return fieldHook.getReturnValue();
+            // value may have been modified by the hook
+            Object finalVal = fieldHook.getValue();
+
             Objects.requireNonNull(field,
-                "assign value, field cannot be null").invoke( object, val);
+                "assign value, field cannot be null").invoke( object, finalVal);
             return getValueImpl();
         } catch (ReflectiveOperationException e) {
             throw new UtilEvalError(
