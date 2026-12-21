@@ -65,7 +65,7 @@ object WeContactApi : ApiFeature(), IResolveDex {
             }
         }
 
-    private val ctorNetSceneVerifyUser by dexConstructor(allowFailure = true) {
+    private val ctorNetSceneVerifyUser by dexConstructor(throwOnFailure = false) {
         // 8.0.81 实测（真机 Dex 扫描报告 No.4：No constructor found）：
         // 旧双串锚（MicroMsg.NetSceneVerifyUser.dkverify + getLabelIdList, %s）同构造体零命中
         // ——字符串池确认两串分别存活（classes10），但 getLabelIdList, %s 同时出现于
