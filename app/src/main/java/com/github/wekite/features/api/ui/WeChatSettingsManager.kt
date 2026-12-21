@@ -205,6 +205,23 @@ class WeChatSettingsManager(
             method.hookAfterDirectly {
                 WeLogger.d("WeChatSettingsManager", "provider hook fired: ${method.name}() -> ${result?.javaClass?.simpleName}")
                 val originalMap = result as? Map<Any, Any> ?: return@hookAfterDirectly
+                // 8.0.81 探针升级（run#18）：打印原 map 的全部 key 与 value 尺寸，
+                // 以及我们条目要挂的 pageClass —— 下轮日志直接读出 key 不匹配的真因。
+                val keyDump = originalMap.keys.joinToString(",") { k ->
+                    "${k.javaClass.simpleName}@${Integer.toHexString(System.identityHashCode(k))}"
+                }
+                val valDump = originalMap.entries.joinToString(";") { (k, v) ->
+                    "$k -> " + when (v) {
+                        is Collection<*> -> "coll(${v.size})"
+                        else -> v.javaClass.simpleName
+                    }
+                }
+                WeLogger.d("WeChatSettingsManager", "provider map keys: [$keyDump]")
+                WeLogger.d("WeChatSettingsManager", "provider map vals: $valDump")
+                for (it2 in registeredItems) {
+                    WeLogger.d("WeChatSettingsManager", "our item pageClass: ${it2.spec.pageClass} parent=${it2.spec.parentClass} child=${it2.spec.childClass}")
+                }
+
                 val mutMap = originalMap.toMutableMap()
 
                 val groupedByPage = registeredItems.groupBy { it.spec.pageClass ?: it.proxyClass }
@@ -220,6 +237,12 @@ class WeChatSettingsManager(
                         mutMap[page] = LinkedHashSet(classesToAdd)
                     }
                 }
+                // 追加后的终态也打一份：确认我们的 key 是否落进 map
+                WeLogger.d(
+                    "WeChatSettingsManager",
+                    "provider map after merge: keys=[${mutMap.keys.joinToString(",") { k -> k.javaClass.simpleName }}] " +
+                        "ourEntrySet=${mutMap[registeredItems.firstOrNull()?.spec?.pageClass]?.let { c -> (c as? Collection<*>)?.size ?: -1 } ?: -999}"
+                )
                 result = mutMap
             }
         }
