@@ -131,7 +131,28 @@ class WeChatSettingsManager(
                     createSwitchHandlerProxy(switchHandlerClass, spec)
                 }
 
-                else -> ProxyBuilder.callSuper(proxy, method, *args)
+                else -> {
+                    // 8.0.81 崩溃修复（run#12 真机 crash 日志实证）：
+                    // Proxy 父类换成抽象基座 lf4/a 后，其 <init> 在构造期就调用 abstract
+                    // String 方法（M8/N8）。旧 else 分支 callSuper → AbstractMethodError
+                    // （abstract 方法无 super 实现可调）→ MainSettingsUI 构造炸、设置页闪退。
+                    // 新策略：未列入白名单的方法按返回类型给安全值，不再碰 super：
+                    //   - boolean/Boolean -> false；数字 -> 0；String -> ""（微信侧是
+                    //     Intrinsics 参数检查与 key/名称消费，空串/null 均被正常路径消化，
+                    //     具体见 lf4/f.<init> 调用面的 dexdump：N8/M8 返回值仅进日志/判空）
+                    //   - void -> null；引用类型优先 null。
+                    // 唯一保留 callSuper 的是 mOnClick（p8）——那不在构造期路径上。
+                    when (method.returnType) {
+                        java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> false
+                        java.lang.Integer.TYPE, java.lang.Integer::class.java, java.lang.Long.TYPE -> 0
+                        java.lang.Short.TYPE -> 0.toShort()
+                        java.lang.Character.TYPE -> ' '
+                        java.lang.Float.TYPE -> 0f
+                        java.lang.Double.TYPE -> 0.0
+                        java.lang.String::class.java -> ""
+                        else -> null
+                    }
+                }
             }
         }
 
