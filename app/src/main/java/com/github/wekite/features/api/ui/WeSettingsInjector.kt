@@ -248,17 +248,22 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
     override fun onEnable() {
         runCatching {
             hookLauncherUi()
-        }.onFailure { WeLogger.w(TAG, "failed to hook LauncherUI") }
+        }.onFailure { WeLogger.w(TAG, "failed to hook LauncherUI", it) }
 
         WeChatInputBarApi.addListener(this)
 
         runCatching {
             injectLegacy()
-        }.onFailure { WeLogger.w(TAG, "failed to inject into legacy settings") }
+        }.onFailure { WeLogger.w(TAG, "failed to inject into legacy settings", it) }
 
         runCatching {
             injectModern()
-        }.onFailure { WeLogger.w(TAG, "failed to inject into modern settings") }
+        }.onFailure {
+            // 8.0.81 排故链：仅 warn 无法区分断在 onEnable 后段哪一步
+            //（resolveMethodNames / WeChatSettingsManager / createItem(ProxyBuilder)
+            // / install）。带堆栈落盘，下一轮真机日志直接定位。
+            WeLogger.e(TAG, "failed to inject into modern settings", it)
+        }
     }
 
     override fun onDisable() {
@@ -372,12 +377,15 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
             }
 
         resolveMethodNames()
+        // 8.0.81 排故分段打点：区分 resolveMethodNames / manager 构建 / createItem(ProxyBuilder) / install 四段
+        WeLogger.i(TAG, "injectModern: method names resolved")
 
         val settingsManager = WeChatSettingsManager(
             classBaseSettingItem.clazz, classBaseSettingSwitchItem.clazz, classSettingLocation.clazz, classSettingItemClassesProvider.clazz,
             BaseSettingPrefUI::class.java, BaseSettingUI::class.java, methodResourceHelperGetStringById.method,
             mGetPageGroupItemClass, mGetLevel, mOnClick, mGetKey, mGetSettingLocation, mGetNameResId, mGetGroupNameResId, mGetSwitchState, mGetSwitchProperty
         )
+        WeLogger.i(TAG, "injectModern: manager constructed")
 
         settingsManager.createItem {
             key = "SettingGroup_Main_WeKiteSettings"
@@ -391,6 +399,7 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
         }
 
         settingsManager.install()
+        WeLogger.i(TAG, "injectModern: installed (modern settings entry armed)")
     }
 
     private fun hookLauncherUi() {
