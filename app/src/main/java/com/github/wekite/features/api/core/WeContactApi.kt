@@ -65,10 +65,20 @@ object WeContactApi : ApiFeature(), IResolveDex {
             }
         }
 
-    private val ctorNetSceneVerifyUser by dexConstructor {
-        searchPackages("com.tencent.mm.pluginsdk.model")
+    private val ctorNetSceneVerifyUser by dexConstructor(allowFailure = true) {
+        // 8.0.81 实测（真机 Dex 扫描报告 No.4：No constructor found）：
+        // 旧双串锚（MicroMsg.NetSceneVerifyUser.dkverify + getLabelIdList, %s）同构造体零命中
+        // ——字符串池确认两串分别存活（classes10），但 getLabelIdList, %s 同时出现于
+        // classes10/classes12 两个 dex（同名双份），说明它不在 NetSceneVerifyUser 构造体内。
+        // 真正的构造日志是 "dkverify construct end op:%s usersize:%s scene:%s inputAnti:%s
+        // chatroom:%s stack:%s"（字符串池 classes10 命中）——它本身就是 <init> 打的，天然
+        // 与构造方法同体。换锚：类级聚合 NetSceneVerifyUser.dkverify 定位类，构造体用
+        // construct end 日志串。
         matcher {
-            usingEqStrings("MicroMsg.NetSceneVerifyUser.dkverify", "getLabelIdList, %s")
+            declaredClass {
+                usingEqStrings("MicroMsg.NetSceneVerifyUser.dkverify")
+            }
+            usingEqStrings("dkverify construct end op:%s usersize:%s scene:%s inputAnti:%s chatroom:%s stack:%s")
         }
     }
 

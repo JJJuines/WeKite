@@ -89,15 +89,33 @@ object SkipRewardedAds : SwitchFeature(), IResolveDex {
 
     // 真正的 SDK 注入点: loadLibFiles 读到的脚本文本在这里被编译/求值。
     // e3.h(f9, jsruntime.t, path, name, version, ctxId, script, i3, b3)
-    private val methodInjectLibScript by dexMethod {
-        searchPackages("com.tencent.mm.plugin.appbrand.utils")
+    //
+    // 8.0.81 实测（真机 Dex 扫描报告 No.2：No method found ——但字符串池扫动
+    // classes7 后实测 "MicroMsg.JsValidationInjector"/"hy: injecting file %s" 均存在）：
+    // 失败真因是 searchPackages("com.tencent.mm.plugin.appbrand.utils") ——
+    // 该包路径在 8.0.81 的全部 18 个 dex 零命中（混淆重排，注入链宿主已迁出
+    // 旳 appbrand.utils 包）。锚串活着却被包限定全部拒掉。
+    // 修法：去掉包限定，改用同方法体双串锚（类字符串聚合语义等价 DexKit 的
+    // declaredClass.usingEqStrings），两串同存活着的方法体在全池里唯一：
+    //   "MicroMsg.JsValidationInjector" + "hy: injecting file %s"
+    // 加 allowFailure 兜底：宿主再改版导致 0 命中时置 placeholder，
+    // onEnable 侧已有 isPlaceholder 过滤，不再炸整个 feature。
+    private val methodInjectLibScript by dexMethod(allowFailure = true) {
         matcher {
+            declaredClass {
+                usingEqStrings("MicroMsg.JsValidationInjector", "hy: injecting file %s")
+            }
             usingEqStrings("MicroMsg.JsValidationInjector", "hy: injecting file %s")
         }
     }
 
     // 远程 commlib reader 的 H0: 返回 AssetFileDescriptor 给 V8 直读, 文本补丁无效。
     // 置 null 后 loadLibFiles 回退到 iCommLibReader.a() -> e3.h 字符串路径。
+    //
+    // 8.0.81 实测："iCommLibReader" 字符串全池 0 命中（旧 commlib reader 链已死），
+    // 但下面 PkgReader/AssetReader 锚串带类限定的老包路径依然要护：仍按
+    // allowFailure 处理（原本就是），此处不动；若索引后确认两锚宿主类同样
+    // 消亡，后续迭代再补新锚（与本批修复无关，0 命中时静默跳过，不影响主注入链）。
     private val methodPkgReaderH0 by dexMethod(allowFailure = true) {
         searchPackages("com.tencent.mm.plugin.appbrand.appcache")
         matcher {

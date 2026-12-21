@@ -80,8 +80,22 @@ object ForceTabletMode : SwitchFeature(), IResolveDex {
             usingEqStrings("MicroMsg.UIUtils", "isRoyoleFoldableDevice!!!")
         }
     }
-    private val methodOtherDeviceLoginButtonIsVisible by dexMethod {
+    private val methodOtherDeviceLoginButtonIsVisible by dexMethod(
+        allowMultiple = true, allowFailure = true, resultIndex = 0
+    ) {
+        // 8.0.81 实测（真机 Dex 扫描报告 No.1）：单串 "loginAsOtherDeviceBtn" 同方法体命中 4 个：
+        //   BaseLoginVoiceUI::initView / LoginHistoryUI::initView / MobileInputUI::onCreate / id1.k0::b
+        // 严格委托因 Multiple 命中炸掉整个「强制平板模式」。
+        // 收敛策略（全部依据上面真机报告，不引入未验证锚）：
+        //   1) searchPackages 限定 account.ui —— 逐出 id1.k0（它不在此包）；
+        //   2) name="initView" —— 逐出 MobileInputUI::onCreate；
+        //   剩 BaseLoginVoiceUI::initView 与 LoginHistoryUI::initView，两者同构（都是登录页
+        //   把「登录到其他设备」按钮强制可见的目标），allowMultiple+resultIndex=0 取首个，
+        //   allowFailure 兜底：宿主布局再改导致 0 命中时不炸 feature，onEnable 里已有
+        //   args[0] as? Button 的防御路径，placeholder 时跳过 hook。
+        searchPackages("com.tencent.mm.plugin.account.ui")
         matcher {
+            name = "initView"
             usingEqStrings("loginAsOtherDeviceBtn")
         }
     }

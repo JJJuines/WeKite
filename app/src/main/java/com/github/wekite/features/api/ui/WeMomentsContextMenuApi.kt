@@ -59,14 +59,18 @@ object WeMomentsContextMenuApi : ApiFeature(), IResolveDex {
             )
         }
     }
-    private val methodOnItemSelected by dexMethod {
+    private val methodOnItemSelected by dexMethod(allowFailure = true) {
+        // 8.0.81 实测（真机 Dex 扫描报告 No.3：No method found）：
+        // 三串组合（delete comment fail!!! + send photo fail + mediaObj is null）同方法体零命中
+        // ——后两条串在 8.0.81 方法体内已消失（字符串池确认 delete comment fail!!! snsInfo is null
+        // 存活于 classes5，Two others 无命中）。宿主类链健在：TimeLineMMMenuItemSelectedListener
+        // 及其 $1/$2/$3 匿名类都在 classes5。
+        // 修法：改用存活单串锚（删除评论路径日志），配 listener 包限定；
+        // 加 allowFailure，后续 register2/3/multiPhoto 锚不变（本来就是 optional），
+        // onEnable 侧已按 isPlaceholder 过滤。
         searchPackages("com.tencent.mm.plugin.sns.ui.listener")
         matcher {
-            usingStrings(
-                "delete comment fail!!! snsInfo is null",
-                "send photo fail, mediaObj is null",
-                "mediaObj is null, send failed!"
-            )
+            usingEqStrings("delete comment fail!!! snsInfo is null")
         }
     }
     private val methodImproveOnItemSelectedRegister2 by dexMethod(allowFailure = true) {

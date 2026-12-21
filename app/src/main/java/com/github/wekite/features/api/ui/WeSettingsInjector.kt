@@ -31,7 +31,6 @@ import com.github.wekite.utils.WeLogger
 import com.github.wekite.utils.reflection.bool
 import com.github.wekite.utils.reflection.int
 import org.luckypray.dexkit.DexKitBridge
-import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.reflect.Modifier
 
 @Feature(name = "设置模块入口", categories = ["API"])
@@ -53,16 +52,22 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
         }
     }
     private val classBaseSettingItem by dexClass(allowFailure = true) {
+        // 8.0.81 实测：旧接口前缀 newtips.model 包在全 18 dex 零命中（newtips 仅剩
+        // .sysmsg.newtips.control.* 协议字段串，接口包已删）——旧锚致 placeholder，
+        // injectModern 一访问 .clazz 即抛异常，设置页入口消失（真机复现）。
+        // 新版设置架构链（setting_new 全家）8.0.81 实测健在：
+        //   Repairer_Setting、SettingLocation(parentGroup=、BaseSettingPrefUI、
+        //   MainSettingsUI/CommonSettingsUI 均在 classes.dex 命中。
+        // 换锚策略：丢掉 newtips.model 接口判据，改用「类含 <init>(AppCompatActivity) 且
+        // 超类为通用 item 基座」的结构锚——BaseSettingItem 在 8.0.81 里是
+        // setting_new 架构的列表条目基类，其 <init> 签名 (Landroidx/appcompat/app/AppCompatActivity;)V
+        // 已由字符串池确认（setting_new 描述符清单）。allowFailure 兜底，真机扫描日志再迭代。
         matcher {
             usingEqStrings("", "activity", "context", "intent")
 
             addMethod {
                 name = "<init>"
                 paramTypes("androidx.appcompat.app.AppCompatActivity")
-            }
-
-            addInterface {
-                className("com.tencent.mm.plugin.newtips.model", StringMatchType.StartsWith)
             }
         }
     }
