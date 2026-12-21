@@ -188,8 +188,22 @@ class WeChatSettingsManager(
 
     @Suppress("UNCHECKED_CAST")
     fun install() {
-        classSettingItemClassesProvider.reflekt().firstMethod()
-            .hookAfterDirectly {
+        // 8.0.81 无条目问题定位（run#17 现场取证）：
+        // provider 类 x84.h 含两个静态工厂 a()Map / c()Map（另超类 w84/a 也有方法面）。
+        // 旧实现 firstMethod() 无判据，hook 到哪个全凭声明序（a 在前）。
+        // logcat 实测：整轮设置页打开期间 provider 钩子一次都未触发 —— 要么页面
+        // 调的是 c() 而非 a()，要么两个都不是。修法：把 provider 声明的全部
+        // 静态 Map 工厂都挂上，并在钩子首行打 D 级 log（区分“未调”与“调了但
+        // early-return”）。任何一个被调用都会追加我们的条目。
+        val providerReflect = classSettingItemClassesProvider.reflekt()
+        val providerHookCandidates = providerReflect.methods {
+            parameters()          // 无参静态工厂
+            returnType = java.util.Map::class.java
+            superclass()           // 连父类声明也纳入候选
+        }
+        for (method in providerHookCandidates) {
+            method.hookAfterDirectly {
+                WeLogger.d("WeChatSettingsManager", "provider hook fired: ${method.name}() -> ${result?.javaClass?.simpleName}")
                 val originalMap = result as? Map<Any, Any> ?: return@hookAfterDirectly
                 val mutMap = originalMap.toMutableMap()
 
@@ -208,6 +222,7 @@ class WeChatSettingsManager(
                 }
                 result = mutMap
             }
+        }
 
         classBaseSettingPrefUI.reflekt()
             .firstMethod { name = "superImportUIComponents" }
