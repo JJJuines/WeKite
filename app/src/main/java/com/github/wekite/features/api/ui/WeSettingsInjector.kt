@@ -31,6 +31,7 @@ import com.github.wekite.utils.WeLogger
 import com.github.wekite.utils.reflection.bool
 import com.github.wekite.utils.reflection.int
 import org.luckypray.dexkit.DexKitBridge
+import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.reflect.Modifier
 
 @Feature(name = "设置模块入口", categories = ["API"])
@@ -52,18 +53,28 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
         }
     }
     private val classBaseSettingItem by dexClass(allowFailure = true) {
-        // 8.0.81 实测：旧接口前缀 newtips.model 包在全 18 dex 零命中（newtips 仅剩
-        // .sysmsg.newtips.control.* 协议字段串，接口包已删）——旧锚致 placeholder，
-        // injectModern 一访问 .clazz 即抛异常，设置页入口消失（真机复现）。
-        // 新版设置架构链（setting_new 全家）8.0.81 实测健在：
-        //   Repairer_Setting、SettingLocation(parentGroup=、BaseSettingPrefUI、
-        //   MainSettingsUI/CommonSettingsUI 均在 classes.dex 命中。
-        // 换锚策略：丢掉 newtips.model 接口判据，改用「类含 <init>(AppCompatActivity) 且
-        // 超类为通用 item 基座」的结构锚——BaseSettingItem 在 8.0.81 里是
-        // setting_new 架构的列表条目基类，其 <init> 签名 (Landroidx/appcompat/app/AppCompatActivity;)V
-        // 已由字符串池确认（setting_new 描述符清单）。allowFailure 兜底，真机扫描日志再迭代。
+        // 8.0.81 两轮真机扫描迭代记录：
+        //  - 第一轮零命中：旧锚 newtips.model 接口前缀在 8.0.81 全池不存在（包已删）；
+        //  - 第二轮 6 类多中（真机报告）：FinderActivityParticipateUIC / PostMainUIC /
+        //    FinderProfileDrawerUIC / SettingGroupHelpItem / SettingActivityItemPersonalAd / lf4.f——
+        //    纯结构锚（""/"activity"/"context"/"intent" 四串 + AppCompatActivity 构造）太宽。
+        //  dexdump 权威决断（classes.dex 逐字节验证）：两个 setting_new 正主候选
+        //  SettingGroupHelpItem 与 SettingActivityItemPersonalAd 的直接超类都是 'Llf4/a;'，
+        //  其 <init>(AppCompatActivity) 即本锚想找的基座构造。真 classBaseSettingItem = lf4/a。
+        //  收敛判据（三层，同时满足）：
+        //  1) className 以 setting_new.settings 开头 —— 逐出全部 finder 视频号类；
+        //  2) 命中类自身带 <init>(AppCompatActivity)（转调超类构造）；
+        //  3) 类的字符串聚合含 "activity"（Intrinsics 检查参数名，dexdump 实证两个候选
+        //     构造体首指令都是 const-string "activity"）。
+        //  allowFailure 兜底不变；本锚只作 ProxyBuilder 父类，onEnable 侧 modern 链失败时
+        //  由 runCatching 吞掉，不炸 feature。
         matcher {
-            usingEqStrings("", "activity", "context", "intent")
+            className("com.tencent.mm.plugin.setting.ui.setting_new.settings", StringMatchType.StartsWith)
+            usingEqStrings("activity")
+
+            superClass {
+                usingEqStrings("", "activity", "context", "intent")
+            }
 
             addMethod {
                 name = "<init>"
