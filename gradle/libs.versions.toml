@@ -36,7 +36,7 @@ ktor = "3.5.2"
 dexmaker = "2.28.6"
 
 # noinspection UnusedVersionCatalogEntry
-versionName = "4.07"
+versionName = "4.08-81"
 # noinspection UnusedVersionCatalogEntry
 namespace = "com.github.wekite"
 # noinspection UnusedVersionCatalogEntry
@@ -52,7 +52,7 @@ jdk = "21"
 # noinspection UnusedVersionCatalogEntry
 annotation = "1.10.0"
 # noinspection UnusedVersionCatalogEntry
-ndk = "30.0.14904198"
+ndk = "30.0.16248370"
 
 [libraries]
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "annotation" }

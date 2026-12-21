@@ -1,6 +1,8 @@
 package com.github.wekite.constants
 
 object WeChatVersions {
+    const val MM_8_0_81 = 3240
+    const val MM_8_0_78 = 3160
     const val MM_8_0_72 = 3100
     const val MM_8_0_71 = 3080
     const val MM_8_0_70 = 3060
