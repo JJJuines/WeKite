@@ -214,7 +214,9 @@ class WeChatSettingsManager(
                 //   · parent/child 锚（HeaderSearch/PersonalInfo）继续由 childClass hook 承担排序。
                 val mutMap = originalMap.toMutableMap()
 
-                val firstCollectionEntry = originalMap.entries.firstOrNull { it.value is Collection<*> && it.value.isNotEmpty() }
+                val firstCollectionEntry = originalMap.entries.firstOrNull { entry ->
+                    (entry.value as? Collection<*>)?.isNotEmpty() == true
+                }
                 val targetKey = firstCollectionEntry?.key
                 if (targetKey == null) {
                     WeLogger.w("WeChatSettingsManager", "no collection-valued entry in provider map; skip merge")
