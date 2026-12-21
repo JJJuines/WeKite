@@ -238,10 +238,12 @@ class WeChatSettingsManager(
                     }
                 }
                 // 追加后的终态也打一份：确认我们的 key 是否落进 map
+                val ourPage: Any? = registeredItems.firstOrNull()?.spec?.pageClass
+                val ourVal = mutMap[ourPage]
                 WeLogger.d(
                     "WeChatSettingsManager",
                     "provider map after merge: keys=[${mutMap.keys.joinToString(",") { k -> k.javaClass.simpleName }}] " +
-                        "ourEntrySet=${mutMap[registeredItems.firstOrNull()?.spec?.pageClass]?.let { c -> (c as? Collection<*>)?.size ?: -1 } ?: -999}"
+                        "ourEntrySize=${(ourVal as? Collection<*>)?.size ?: -999}"
                 )
                 result = mutMap
             }
