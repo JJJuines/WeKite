@@ -346,6 +346,44 @@ class WeChatSettingsManager(
                     layoutComponentSet.add(item.proxyClass)
                 }
 
+                // 【run#27 Java 层直取组件树（nf4.g.c / w84.a.d native hook 不 fire 的绕行终案）】
+                // superImportUIComponents 反汇编（2f167c）实证：函数最后
+                //   iput-object v4, v3, LBaseSettingPrefUI;.e:Lte4/i
+                // —— 组件树 root 直接存在 Activity 实例的字段 e 上。
+                // 这个 after-hook 已被探针三连（12:10:59 c() 三行）证实是活链路。
+                // 在此直接读取 this.e 组件树，往 children（eg6/l.e 字段）头插我们的 proxy 实例：
+                // children 是渲染/UI集合共同数据源（2f1706 遍历处），条目必然显示。
+                // Z7()="WeKite 设置" 分组名、p8 点击开面板 均由 handler 白名单提供。
+                runCatching {
+                    val treeRootField = runCatching {
+                        currentUi.javaClass.getDeclaredField("e").apply { isAccessible = true }
+                    }.getOrNull() ?: run {
+                        WeLogger.w("WeChatSettingsManager", "no field 'e' on ui: ${currentUi.javaClass.declaredFields.joinToString(limit = 8) { it.name }}")
+                        return@runCatching
+                    }
+                    val tree = treeRootField.get(currentUi) ?: run {
+                        WeLogger.w("WeChatSettingsManager", "field 'e' (component tree) is null")
+                        return@runCatching
+                    }
+                    val childrenField = runCatching {
+                        tree.javaClass.getDeclaredField("e").apply { isAccessible = true }
+                    }.getOrNull() ?: run {
+                        WeLogger.w("WeChatSettingsManager", "tree node has no 'e': ${tree.javaClass.declaredFields.joinToString(limit = 8) { it.name }}")
+                        return@runCatching
+                    }
+                    val children = childrenField.get(tree) as? MutableList<Any?> ?: run {
+                        WeLogger.w("WeChatSettingsManager", "children not MutableList: ${childrenField.get(tree)?.javaClass}")
+                        return@runCatching
+                    }
+                    val activity = currentUi as? android.app.Activity ?: return@runCatching
+                    for (item in registeredItems) {
+                        val ctor = item.proxyClass.constructors.first()
+                        val inst = runCatching { ctor.newInstance(activity) }.getOrNull() ?: continue
+                        children.add(0, inst)
+                        WeLogger.d("WeChatSettingsManager", "tree head-injected \"${item.spec.title}\" via ui.e; children=${children.size}")
+                    }
+                }.onFailure { WeLogger.e("WeChatSettingsManager", "ui.e tree inject failed", it) }
+
                 onSettingsUiEntered(currentUi)
             }
 
