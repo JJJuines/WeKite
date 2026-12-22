@@ -7,7 +7,9 @@ import com.android.dx.stock.ProxyBuilder
 import dev.ujhhgtg.reflekt.reflekt
 import dev.ujhhgtg.reflekt.utils.createInstance
 import dev.ujhhgtg.reflekt.utils.toClass
+import com.github.wekite.constants.WeChatVersions
 import com.github.wekite.loader.utils.ParcelableFixer
+import com.github.wekite.utils.HostInfo
 import com.github.wekite.utils.HookHandle
 import com.github.wekite.utils.WeLogger
 import com.github.wekite.utils.hookAfterDirectly
@@ -121,28 +123,29 @@ class WeChatSettingsManager(
                     classSettingLocation.createInstance(spec.pageClass, spec.parentClass)
                 }
 
-                mGetNameResId -> titleResId
-                mGetGroupNameResId -> if (spec.groupTitle != null) groupResId else null
-
-                // 【8.0.81 渲染链关键（nf4.g.b 反汇编实证，run#21）】
-                // 设置页组件装载：对"Repairer_Setting"名下每个类 c[0].newInstance(activity)
-                // -> if instanceOf te4/i -> map.put(instance.Z7(), instance)
-                // 我们此前未列 Z7 白名单 -> else 分支返回 "" -> map.put("", prox)
-                // -> 空分组名条目被渲染层静默丢弃（探针 158->159 已并入仍不显示的缺口就在这）。
-                // 修法：Z7() 返回我们 spec.title（与原生分组同名机制一致），条目即获得可见分组。
-                // Z7 语义见 dexdump SettingGroupAccountInfo::Z7->String（组名源），同时兜底
-                // 其它 String 方法（M8/N8 构造期路径在前面 else 分支已安全）。
-                "Z7" -> spec.title
-
-                // 【run#29 条目转换白名单（PrefSettingListUIC$buildItemCoverts$1 反汇编实证）】
-                // 列表行构建按条目 type 分发：1->mf4/r 2->mf4/y 5->mf4/d 6->mf4/a 7->mf4/c，
-                // 其它 type 抛 IAE("buildItemCoverts is error. msg:other type") —— 我们的
-                // proxy c8() 之前落入 else 兜底返回 0，整行在 build 时被异常丢弃
-                //（children=22 屏 11 行的最终真相）。修：c8 恒返回 1（普通行转换器，
-                // 与"个人资料"等 158 个原生条目同型）。
-                "c8" -> 1
-
-                // e8/getPath 等行内文字 key 之前由 else 兜底空串，条目标题显示不受影响
+                // 【run#35 终局：8.0.81 语义槽位迁移（run#34 set dump ourInst=true 后
+                // 唯一剩余的解释，getItemConvert + te4/g.p 双反汇编定位）】
+                //
+                // 方法名解析（resolveMethodNames，按 SettingGroupAccountInfo/PersonalInfo 反射）：
+                //   mGetNameResId     = "c8"  （AccountInfo 返回 int 的末位方法）
+                //   mGetGroupNameResId = "X7" （PersonalInfo 返回 Integer）
+                //
+                // 8.0.81 真实语义（te4/g.p 5754a6 / PrefSettingListUIC$getItemConvert）：
+                //   c8() = 行 TYPE（1/2/5/6/7 → 转换器 mf4/*；其它 → IAE → 行静默丢弃）
+                //   X7() = 标题 resId（→ yj5/a.r → setText；null → 行 GONE）
+                //
+                // 上游 4.07 语义：c8=nameResId、X7=groupNameResId —— 在 8.0.81 上
+                // c8() 返回合成负数 resId → getItemConvert(-2000) 抛 IAE → 行被丢弃。
+                // 这就是 run#34 实证"实例在集合/树里、无崩溃、但行不渲染"的真因。
+                // （run#29 的字面量 "c8"->1 是死代码：when 按序匹配，mGetNameResId
+                //  分支先命中；同因 "Z7"->spec.title 亦死代码，均已移除。）
+                //
+                // 版本化：8.0.81+ 走新槽位；旧版保持上游语义。
+                mGetNameResId ->
+                    if (HostInfo.versionCode >= WeChatVersions.MM_8_0_81) 1 else titleResId
+                mGetGroupNameResId ->
+                    if (HostInfo.versionCode >= WeChatVersions.MM_8_0_81) titleResId
+                    else if (spec.groupTitle != null) groupResId else null
 
                 // 处理开关独有方法
                 mGetSwitchState if spec.isSwitch -> {
