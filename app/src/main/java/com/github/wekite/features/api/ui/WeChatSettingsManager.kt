@@ -315,7 +315,6 @@ class WeChatSettingsManager(
                 val list = args.getOrNull(1) as? MutableList<Any?> ?: return@hookBeforeDirectly
                 // 只在 root 是 SettingGroupMain（主设置页）时注入
                 if (root.javaClass.name != "com.tencent.mm.plugin.setting.ui.setting_new.settings.SettingGroupMain") return@hookBeforeDirectly
-                // activity 从 superImportUIComponents 缓存取（te4/i 组件的 activity 字段名跨版本不稳定）
                 val activity = lastSettingsActivity.get()
                 for (item in registeredItems) {
                     val alreadyThere = list.any { it != null && it.javaClass == item.proxyClass }
@@ -329,6 +328,21 @@ class WeChatSettingsManager(
                     list.add(inst)
                     WeLogger.d("WeChatSettingsManager", "nf4.g.d list armed: +\"${item.spec.title}\" size=${list.size}")
                 }
+                // 【run#37 运行时 map 终态探针（链式组装前快照）】
+                // dump 入参 list 里每个 te4/i 的 (a8().a 简名, a8().b 简名)——
+                // 对照 nf4.g.d 组装规则，判 map[Bottom] 槽真实占用者、以及链上断点位置。
+                runCatching {
+                    val sb = StringBuilder()
+                    for (e in list) {
+                        val ei = e ?: continue
+                        val a8 = runCatching { ei.javaClass.methods.first { it.name == "a8" }.invoke(ei) }.getOrNull()
+                        if (a8 == null) { sb.append("[no-a8:${ei.javaClass.simpleName}] "); continue }
+                        val fa = runCatching { a8.javaClass.getDeclaredField("a").apply { isAccessible = true }.get(a8) }.getOrNull()
+                        val fb = runCatching { a8.javaClass.getDeclaredField("b").apply { isAccessible = true }.get(a8) }.getOrNull()
+                        sb.append("[${ei.javaClass.simpleName} a=${(fa as? Class<*>)?.simpleName} b=${(fb as? Class<*>)?.simpleName}] ")
+                    }
+                    WeLogger.d("WeChatSettingsManager", "chain dump: $sb")
+                }.onFailure { WeLogger.w("WeChatSettingsManager", "chain dump failed: ${it.message}") }
             }
         }.onFailure { WeLogger.e("WeChatSettingsManager", "nf4.g.d hook failed", it) }
         runCatching {
