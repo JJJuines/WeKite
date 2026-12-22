@@ -98,6 +98,11 @@ class WeChatSettingsManager(
     private val superCallLogProbe: MutableSet<String> =
         java.util.Collections.synchronizedSet(HashSet())
 
+    // 【run#41】标题翻译链打点计数器（各限前 3 次防刷屏）
+    private val titleGetLogProbe = java.util.concurrent.atomic.AtomicInteger(0)
+    private val groupGetLogProbe = java.util.concurrent.atomic.AtomicInteger(0)
+    private val strHitLogProbe = java.util.concurrent.atomic.AtomicInteger(0)
+
     /** 【run#39】callSuper 不可用（abstract / 异常降级）时的安全值兜底。 */
     private fun defaultSuperValue(method: java.lang.reflect.Method): Any? =
         when (method.returnType) {
@@ -156,9 +161,21 @@ class WeChatSettingsManager(
                 // getString hook 翻译，8.0.80 行为（"插件"分组 + 标题）原样还原。】
 
                 // 版本化：8.0.81+ 走新槽位；旧版保持上游语义。
-                mGetNameResId -> titleResId
-                mGetGroupNameResId ->
-                    if (spec.groupTitle != null) groupResId else null
+                // 【run#41：标题翻译链全程打点（v40 真机实证行渲染/点击全通、唯独标题空白；
+                // v38 同 handler 有字 → 需要运行时数据看 c8/X7/getString 各环节实际值）】
+                mGetNameResId -> {
+                    titleGetLogProbe.incrementAndGet().let { n ->
+                        if (n <= 3) WeLogger.d("WeChatSettingsManager", "probe c8() -> $titleResId (\"${spec.title}\")")
+                    }
+                    titleResId
+                }
+                mGetGroupNameResId -> {
+                    val r = if (spec.groupTitle != null) groupResId else null
+                    groupGetLogProbe.incrementAndGet().let { n ->
+                        if (n <= 3) WeLogger.d("WeChatSettingsManager", "probe X7() -> $r")
+                    }
+                    r
+                }
 
                 // 处理开关独有方法
                 mGetSwitchState if spec.isSwitch -> {
@@ -616,13 +633,31 @@ class WeChatSettingsManager(
                 contextGetStringUnhook = Context::class.reflekt()
                     .firstMethod { name = "getString"; parameters(Int::class) }
                     .hookBeforeDirectly {
-                        stringPool[args[0] as Int]?.let { result = it }
+                        val hit = stringPool[args[0] as Int]
+                        if (hit != null) {
+                            strHitLogProbe.incrementAndGet().let { n ->
+                                if (n <= 5) WeLogger.d(
+                                    "WeChatSettingsManager",
+                                    "probe ctx.getString hit id=${args[0]} -> \"$hit\""
+                                )
+                            }
+                            result = hit
+                        }
                     }
             }
 
             if (resourcesGetStringUnhook == null) {
                 resourcesGetStringUnhook = methodResourceHelperGetStringById.hookBeforeDirectly {
-                    stringPool[args[1] as Int]?.let { result = it }
+                    val hit = stringPool[args[1] as Int]
+                    if (hit != null) {
+                        strHitLogProbe.incrementAndGet().let { n ->
+                            if (n <= 5) WeLogger.d(
+                                "WeChatSettingsManager",
+                                "probe resHelper.getString hit id=${args[1]} -> \"$hit\""
+                            )
+                        }
+                        result = hit
+                    }
                 }
             }
         }
