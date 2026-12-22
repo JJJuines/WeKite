@@ -91,6 +91,26 @@ class WeChatSettingsManager(
 
     private class ItemRegistration(val spec: SettingItemSpec, val proxyClass: Class<*>)
 
+    // 【run#39】渲染链关键方法的 callSuper 运行时探针名单（每种只打首行日志）
+    private val probedSuperMethods = setOf(
+        "o8", "Y7", "z8", "W7", "b8", "k8", "e8", "G", "Q4", "l8", "m8", "d8", "a8", "Z7", "X7", "c8"
+    )
+    private val superCallLogProbe: MutableSet<String> =
+        java.util.Collections.synchronizedSet(HashSet())
+
+    /** 【run#39】callSuper 不可用（abstract / 异常降级）时的安全值兜底。 */
+    private fun defaultSuperValue(method: java.lang.reflect.Method): Any? =
+        when (method.returnType) {
+            java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> false
+            java.lang.Integer.TYPE, java.lang.Integer::class.java, java.lang.Long.TYPE -> 0
+            java.lang.Short.TYPE -> 0.toShort()
+            java.lang.Character.TYPE -> ' '
+            java.lang.Float.TYPE -> 0f
+            java.lang.Double.TYPE -> 0.0
+            java.lang.String::class.java -> ""
+            else -> null
+        }
+
     private fun allocateString(value: String): Int {
         val id = dynamicResIdCounter--
         stringPool[id] = value
@@ -168,18 +188,43 @@ class WeChatSettingsManager(
                     //   - 非 abstract：callSuper 保留原生默认行为（o8/Y7/z8/W7 全部归位）
                     //   - abstract：维持 run#12 安全值兜底（不碰 super —— 构造期 abstract
                     //     String 方法 M8/N8 的 callSuper 会 AbstractMethodError）。
-                    if (!java.lang.reflect.Modifier.isAbstract(method.modifiers)) {
-                        ProxyBuilder.callSuper(proxy, method, *args)
-                    } else {
-                        when (method.returnType) {
-                            java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> false
-                            java.lang.Integer.TYPE, java.lang.Integer::class.java, java.lang.Long.TYPE -> 0
-                            java.lang.Short.TYPE -> 0.toShort()
-                            java.lang.Character.TYPE -> ' '
-                            java.lang.Float.TYPE -> 0f
-                            java.lang.Double.TYPE -> 0.0
-                            java.lang.String::class.java -> ""
-                            else -> null
+                    // 【run#39 增强：callSuper 运行时探针 + 异常兜底】
+                    // run#38 装上 callSuper 后真机仍无行 —— 但"callSuper 实际返回什么"
+                    // 无运行时数据（若 dexmaker 的 $super$ 桥不可达/异常被吞，o8/Y7
+                    // 仍是错误值，行照样丢）。本版：
+                    //   1. 关键渲染方法（o8/Y7/z8/W7/b8/k8/e8/G/Q4）callSuper 首次调用
+                    //      打一行日志（带返回值），异常打 W 级 + 栈首行；
+                    //   2. callSuper 抛任何 Throwable → 降级到安全值（此前无兜底，
+                    //      异常会沿 handler 直接炸渲染流程）。
+                    //   3. 对已知语义的三剑客加确定性白名单（不依赖 callSuper 成败）：
+                    //      o8->true（非 FreezeFriend 恒真，越过 ve4/e 过滤）
+                    //      Y7->1（普通行类型 → mf4/r 转换器）
+                    //      z8->false（不隐藏行内容）
+                    when (method.name) {
+                        "o8" -> true
+                        "Y7" -> 1
+                        "z8" -> false
+                        else -> {
+                            val probed = method.name in probedSuperMethods
+                            val logged = probed && superCallLogProbe.add(method.name)
+                            if (!java.lang.reflect.Modifier.isAbstract(method.modifiers)) {
+                                try {
+                                    val r = ProxyBuilder.callSuper(proxy, method, *args)
+                                    if (logged) WeLogger.d(
+                                        "WeChatSettingsManager",
+                                        "probe super ${method.name}() -> $r"
+                                    )
+                                    r
+                                } catch (t: Throwable) {
+                                    if (logged || probed) WeLogger.w(
+                                        "WeChatSettingsManager",
+                                        "probe super ${method.name}() threw ${t.javaClass.name}: ${t.message?.take(120)}"
+                                    )
+                                    defaultSuperValue(method)
+                                }
+                            } else {
+                                defaultSuperValue(method)
+                            }
                         }
                     }
                 }
