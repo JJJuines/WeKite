@@ -403,15 +403,21 @@ class WeChatSettingsManager(
                 // children=22 屏 11 行的最终真相。修法：把每个注册条目的 Z7 名
                 //（= spec.title）add 进 g 白名单；若 g 为空则先填我们的（空表语义=
                 // 不过滤，只加不减，不破坏原生行为）。
+                // 【run#30b 修正：g 字段必须从 BaseSettingPrefUI 声明处精确取】
+                // 真机探针（15:26）实证：沿继承链 first-match 拿到的 g 是 MainSettingsUI
+                // 侧的同名混淆字段（值 null）；真正被 onCreate(2f146e) 写入的
+                // BaseSettingPrefUI.g 是可见名单。superImportUIComponents 跑在
+                // onCreate 之后，g 必已非空 —— 修为按声明类直接取字段。
                 runCatching {
+                    val prefUIClass = classBaseSettingPrefUI
                     val gListField = runCatching {
-                        currentUijavaClassField(currentUi, "g")
+                        prefUIClass.getDeclaredField("g").apply { isAccessible = true }
                     }.getOrNull() ?: run {
-                        WeLogger.w("WeChatSettingsManager", "field g (visible-list) missing on ui chain")
+                        WeLogger.w("WeChatSettingsManager", "BaseSettingPrefUI.g missing")
                         return@runCatching
                     }
                     val gList = gListField.get(currentUi) as? MutableList<Any?> ?: run {
-                        WeLogger.w("WeChatSettingsManager", "g field not MutableList: ${gListField.get(currentUi)?.javaClass}")
+                        WeLogger.w("WeChatSettingsManager", "prefUI.g not MutableList: ${gListField.get(currentUi)}")
                         return@runCatching
                     }
                     for (item in registeredItems) {
