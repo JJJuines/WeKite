@@ -277,6 +277,44 @@ class WeChatSettingsManager(
             WeLogger.w("WeChatSettingsManager", "w84/a.d(String) not found via reflekt; settings entry will miss")
         }
 
+        // 【run#25 组件树出口直接注入（d() hook 对 w84/a.d 不生效的绕行方案）】
+        // 完整装载链反汇编（classes.dex 4de8f0 / 2f167c）：
+        //   superImportUIComponents → nf4.g.c(key, ui) → b(activity) 实例化全部
+        //   "Repairer_Setting" 类 → 组件树 eg6/l(.d=root, .e=children List) →
+        //   superImportUIComponents 遍历 children 把 class 加进 UI 集合（2f1706）。
+        // w84/a.d 的 native hook 未生效（c() 同批 hook 生效而 d() 探针零 fire），
+        // 与其继续追 ART 层失效原因，直接在组件树出口手术：c() 返回后把我们的
+        // proxy 实例塞进 children —— UI 集合与渲染树都从 children 取数据，
+        // 条目必然出现。Z7()="WeKite 设置"（分组名）由 handler 白名单提供。
+        runCatching {
+            val loaderMethod = "nf4.g".toClass().reflekt()
+                .firstMethod {
+                    name = "c"
+                    parameterCount = 2
+                }.self
+            loaderMethod.hookAfterDirectly {
+                val key = args.getOrNull(0) as? String ?: return@hookAfterDirectly
+                if (key != "SettingGroup_Main") return@hookAfterDirectly
+                val node = result ?: return@hookAfterDirectly
+                val childrenField = runCatching {
+                    node.javaClass.getDeclaredField("e").apply { isAccessible = true }
+                }.getOrNull() ?: return@hookAfterDirectly
+                val children = childrenField.get(node) as? MutableList<Any?> ?: return@hookAfterDirectly
+                val activity = args.getOrNull(1) ?: return@hookAfterDirectly
+                for (item in registeredItems) {
+                    val ctor = item.proxyClass.constructors.first()
+                    val inst = runCatching { ctor.newInstance(activity) }.getOrNull() ?: continue
+                    children.add(0, inst)
+                    WeLogger.d(
+                        "WeChatSettingsManager",
+                        "settings tree injected: \"${item.spec.title}\" children=${children.size} key=$key"
+                    )
+                }
+            }
+        }.onFailure {
+            WeLogger.e("WeChatSettingsManager", "nf4.g.c hook failed", it)
+        }
+
         classBaseSettingPrefUI.reflekt()
             .firstMethod { name = "superImportUIComponents" }
             .hookAfterDirectly {
