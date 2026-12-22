@@ -381,27 +381,14 @@ class WeChatSettingsManager(
                 val currentUi = thisObject!!
                 if (!isSupportedSettingsUi(currentUi)) return@hookAfterDirectly
 
-                // run#33：HashSet 元素实为 UIComponent 实例（含历史遗留 Class），用 Any? 视图接住两者
+                // 【run#34 回滚 run#33 实例注入（真机 CCE 实证：initializeUIC:219 对集合元素
+                // check-cast Class 后 newInstance —— 集合在此阶段装的是 Class，上游 add
+                // proxyClass 本就是正确姿势；实例由 initializeUIC 自己创建。加实例反而炸强转）】
                 @Suppress("UNCHECKED_CAST")
                 val layoutComponentSet = args[0] as? HashSet<Any?> ?: return@hookAfterDirectly
 
-                // 【run#33 终局修复：uiComponents HashSet 里是 UIComponent 实例，不是 Class】
-                // UIComponentActivity.getUiComponents() = this.uiComponents:HashSet（3ff7bc 实证）。
-                // BaseSettingPrefUI.onCreate 收集循环（0012-0032）从该 HashSet 抽 te4/i 实例
-                // → list → nf4.g.d(root,list) → 前台表 → 渲染。
-                // 上游（及此前所有版本）塞的是 proxyClass（Class 对象）——HashSet 元素是实例，
-                // Class 对象 instanceof te4/i 永假 → 条目从未进入收集循环。这是从 4.07 就存在的
-                // latent bug：旧版微信走 legacy SettingsUI 注入路径绕开了此循环，8.0.81 legacy
-                // 死亡（SettingsUI 类已删）后 bug 显形。修：add 实例。
                 for (item in registeredItems) {
                     layoutComponentSet.add(item.proxyClass)
-                    runCatching {
-                        val ctor = item.proxyClass.constructors.first()
-                        val inst = ctor.newInstance(currentUi)
-                        if (layoutComponentSet.add(inst)) {
-                            WeLogger.d("WeChatSettingsManager", "uiComponents instance armed: \"${item.spec.title}\" set=${layoutComponentSet.size}")
-                        }
-                    }.onFailure { WeLogger.w("WeChatSettingsManager", "instance arm failed: ${it.message}") }
                 }
 
                 // 【run#27 Java 层直取组件树（nf4.g.c / w84.a.d native hook 不 fire 的绕行终案）】
@@ -486,6 +473,42 @@ class WeChatSettingsManager(
 
                 onSettingsUiDestroyed(currentUi)
             }
+
+        // 【run#34 决定性诊断：BaseSettingPrefUI.onCreate 完成后 dump uiComponents 集合终态】
+        // initializeUIC(219) 对集合元素 check-cast Class → newInstance → 实例回填集合。
+        // 我们的 proxyClass 由 superImportUIComponents 钩子 add 进集合（上游原版行为）。
+        // onCreate 收集循环（0012-0032）从集合抽 te4/i 实例 → nf4.g.d(root,list) → 前台表。
+        // 此 dump 回答唯一未验证假设：框架是否把我们的 Class 实例化成功：
+        //   ourInst=true  → 实例已进集合，后续链路（a8 判据/转换器）应全部通过
+        //   ourClass=true, ourInst=false → 实例化被静默跳过（catch 吞了异常）→ 修实例化路径
+        //   两者皆 false → 集合被清/被换 → 追 initializeUIC 的集合管理
+        runCatching {
+            classBaseSettingPrefUI.reflekt()
+                .firstMethod { name = "onCreate"; parameterCount = 1 }
+                .self.hookAfterDirectly {
+                    val ui = thisObject ?: return@hookAfterDirectly
+                    if (!isSupportedSettingsUi(ui)) return@hookAfterDirectly
+                    runCatching {
+                        val getUic = ui.javaClass.methods.first { it.name == "getUiComponents" }
+                        val set = getUic.invoke(ui) as? HashSet<*> ?: return@runCatching
+                        val ourProxyClass = registeredItems.firstOrNull()?.proxyClass
+                        var ourClass = false
+                        var ourInst = false
+                        var classCount = 0
+                        var instCount = 0
+                        for (e in set) {
+                            when {
+                                e is Class<*> -> { classCount++; if (e == ourProxyClass) ourClass = true }
+                                e != null -> { instCount++; if (e.javaClass == ourProxyClass) ourInst = true }
+                            }
+                        }
+                        WeLogger.d(
+                            "WeChatSettingsManager",
+                            "set dump: size=${set.size} classes=$classCount insts=$instCount ourClass=$ourClass ourInst=$ourInst"
+                        )
+                    }.onFailure { WeLogger.e("WeChatSettingsManager", "set dump failed", it) }
+                }
+        }.onFailure { WeLogger.e("WeChatSettingsManager", "onCreate dump hook failed", it) }
     }
 
     private fun isSupportedSettingsUi(ui: Any): Boolean {
