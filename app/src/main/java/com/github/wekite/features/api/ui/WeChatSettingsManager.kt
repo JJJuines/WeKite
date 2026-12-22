@@ -293,17 +293,35 @@ class WeChatSettingsManager(
                     parameterCount = 2
                 }.self
             loaderMethod.hookAfterDirectly {
-                val key = args.getOrNull(0) as? String ?: return@hookAfterDirectly
+                // run#26 全 trace 探针：先无条件打 fire 日志（不筛 key），
+                // 把 key/children 尺寸/是否命中注入每一步都暴露出来。
+                val key = args.getOrNull(0) as? String
+                WeLogger.d("WeChatSettingsManager", "nf4.g.c fired: key=$key")
                 if (key != "SettingGroup_Main") return@hookAfterDirectly
-                val node = result ?: return@hookAfterDirectly
+                val node = result ?: run {
+                    WeLogger.w("WeChatSettingsManager", "nf4.g.c(SettingGroup_Main) returned null node")
+                    return@hookAfterDirectly
+                }
                 val childrenField = runCatching {
                     node.javaClass.getDeclaredField("e").apply { isAccessible = true }
-                }.getOrNull() ?: return@hookAfterDirectly
-                val children = childrenField.get(node) as? MutableList<Any?> ?: return@hookAfterDirectly
-                val activity = args.getOrNull(1) ?: return@hookAfterDirectly
+                }.getOrNull() ?: run {
+                    WeLogger.w("WeChatSettingsManager", "eg6/l has no field 'e': ${node.javaClass.declaredFields.joinToString { it.name }}")
+                    return@hookAfterDirectly
+                }
+                val children = childrenField.get(node) as? MutableList<Any?> ?: run {
+                    WeLogger.w("WeChatSettingsManager", "children field 'e' is not MutableList: ${childrenField.get(node)?.javaClass}")
+                    return@hookAfterDirectly
+                }
+                val activity = args.getOrNull(1) ?: run {
+                    WeLogger.w("WeChatSettingsManager", "nf4.g.c args[1] is null")
+                    return@hookAfterDirectly
+                }
                 for (item in registeredItems) {
                     val ctor = item.proxyClass.constructors.first()
-                    val inst = runCatching { ctor.newInstance(activity) }.getOrNull() ?: continue
+                    WeLogger.d("WeChatSettingsManager", "instantiating proxy for \"${item.spec.title}\"")
+                    val inst = runCatching { ctor.newInstance(activity) }
+                        .onFailure { WeLogger.w("WeChatSettingsManager", "proxy ctor failed", it as? Exception ?: RuntimeException(it)) }
+                        .getOrNull() ?: continue
                     children.add(0, inst)
                     WeLogger.d(
                         "WeChatSettingsManager",
