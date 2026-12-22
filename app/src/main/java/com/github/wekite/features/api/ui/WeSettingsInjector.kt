@@ -22,11 +22,13 @@ import dev.ujhhgtg.reflekt.utils.toClassOrNull
 import com.github.wekite.BuildConfig
 import com.github.wekite.activity.settings.SettingsActivity
 import com.github.wekite.constants.PackageNames
+import com.github.wekite.constants.WeChatVersions
 import com.github.wekite.dexkit.abc.IResolveDex
 import com.github.wekite.dexkit.dsl.dexClass
 import com.github.wekite.dexkit.dsl.dexMethod
 import com.github.wekite.features.core.ApiFeature
 import com.github.wekite.features.core.Feature
+import com.github.wekite.utils.HostInfo
 import com.github.wekite.utils.WeLogger
 import com.github.wekite.utils.reflection.bool
 import com.github.wekite.utils.reflection.int
@@ -393,8 +395,20 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
             level = 1
             groupTitle = "插件"
             pageClass = SettingGroupMain::class.java
-            parentClass = SettingAdditionHeaderSearch::class.java
-            childClass = SettingGroupPersonalInfo::class.java
+            // 【run#36 终局：frontItem 槽位迁移（nf4.g.d 链式组装反汇编 + 17 子项离线推导）】
+            // 8.0.81 的 children 是 frontItem 单链：map[null]→搜索栏→个人资料→…
+            // →Other→Plugin→Help→About→ExitAccount→Bottom(链尾)。
+            // 上游槽位 SettingAdditionHeaderSearch(搜索栏) 在 8.0.81 被原生
+            // SettingGroupPersonalInfo 占用 —— 我们的 put 与之相撞，原生后写者胜，
+            // 我们成孤儿项被 checkSize 静默丢弃（33 版"行不渲染"的最终真因）。
+            // 修：8.0.81 上 frontItem 指链尾 SettingAdditionBottom（无人认领的槽），
+            // 条目追加为最后一行；childClass(插前钩)同版停用，避免把原生链改乱。
+            parentClass = if (HostInfo.versionCode >= WeChatVersions.MM_8_0_81)
+                Class.forName("com.tencent.mm.plugin.setting.ui.setting_new.settings.SettingAdditionBottom")
+            else SettingAdditionHeaderSearch::class.java
+            childClass = if (HostInfo.versionCode >= WeChatVersions.MM_8_0_81)
+                null
+            else SettingGroupPersonalInfo::class.java
             onClick = { openSettingsDialog(it) }
         }
 
