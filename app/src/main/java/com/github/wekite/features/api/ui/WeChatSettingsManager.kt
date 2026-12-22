@@ -58,6 +58,9 @@ class WeChatSettingsManager(
         Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
     private val settingsUiLock = Any()
 
+    /** run#31：最近进入的设置页 activity（nf4.g.d 注入 proxy 构造用，弱引用防泄漏）。 */
+    private val lastSettingsActivity = java.util.concurrent.atomic.AtomicReference<android.app.Activity?>(null)
+
     // 依靠 Marker 接口隔离 Proxy 类缓存
     interface M0; interface M1; interface M2; interface M3; interface M4; interface M5; interface M6; interface M7; interface M8; interface M9; interface M10
     interface M11; interface M12; interface M13; interface M14; interface M15; interface M16; interface M17; interface M18; interface M19; interface M20
@@ -287,15 +290,44 @@ class WeChatSettingsManager(
             WeLogger.w("WeChatSettingsManager", "w84/a.d(String) not found via reflekt; settings entry will miss")
         }
 
-        // 【run#25 组件树出口直接注入（d() hook 对 w84/a.d 不生效的绕行方案）】
-        // 完整装载链反汇编（classes.dex 4de8f0 / 2f167c）：
-        //   superImportUIComponents → nf4.g.c(key, ui) → b(activity) 实例化全部
-        //   "Repairer_Setting" 类 → 组件树 eg6/l(.d=root, .e=children List) →
-        //   superImportUIComponents 遍历 children 把 class 加进 UI 集合（2f1706）。
-        // w84/a.d 的 native hook 未生效（c() 同批 hook 生效而 d() 探针零 fire），
-        // 与其继续追 ART 层失效原因，直接在组件树出口手术：c() 返回后把我们的
-        // proxy 实例塞进 children —— UI 集合与渲染树都从 children 取数据，
-        // 条目必然出现。Z7()="WeKite 设置"（分组名）由 handler 白名单提供。
+        // 【run#31 主列表数据源直注（nf4/g.d 反汇编 4de998 全文实证，终版方案）】
+        // BaseSettingPrefUI.onCreate 003d：stateCenter.W3(kf4/e(nf4.g.d(this.e, allComponents)))
+        //   —— 主列表数据源 = nf4.g.d(root, list) 的遍历结果：
+        //   for inst in list: if (inst.a8().a == root.getClass()) map.put(loc.b, inst)
+        // 判据=条目 a8().a（SettingLocation.pageClass）== root 类。
+        // 我们的 proxy a8() 返回 createInstance(SettingGroupMain, HeaderSearch) → 判据本应通过，
+        // 但 onCreate 里收集 allComponents 的循环（0012-0032）跑在 MVVM initializeUIC 之前
+        // —— uiComponents 集合当时还没有我们 proxyClass → 我们实例根本不在 list 里。
+        // 修法：hook nf4.g.d 本体（同类的 c() hook 已被 15:52 探针证实 fire），
+        // BEFORE 阶段把我们的 proxy 实例塞进 args[1]（list）—— 遍历与 map.put 全部
+        // 由微信原生代码完成（a8 判据按我们的 te4/u 自动通过）。
+        runCatching {
+            val dMethod = "nf4.g".toClass().reflekt()
+                .firstMethod {
+                    name = "d"
+                    parameterCount = 2
+                }.self
+            dMethod.hookBeforeDirectly {
+                val root = args.getOrNull(0) ?: return@hookBeforeDirectly
+                val list = args.getOrNull(1) as? MutableList<Any?> ?: return@hookBeforeDirectly
+                // 只在 root 是 SettingGroupMain（主设置页）时注入
+                if (root.javaClass.name != "com.tencent.mm.plugin.setting.ui.setting_new.settings.SettingGroupMain") return@hookBeforeDirectly
+                // activity 从 superImportUIComponents 缓存取（te4/i 组件的 activity 字段名跨版本不稳定）
+                val activity = lastSettingsActivity.get()
+                for (item in registeredItems) {
+                    val alreadyThere = list.any { it != null && it.javaClass == item.proxyClass }
+                    if (alreadyThere) continue
+                    if (activity == null) {
+                        WeLogger.w("WeChatSettingsManager", "nf4.g.d: no cached activity for proxy ctor")
+                        return@hookBeforeDirectly
+                    }
+                    val ctor = item.proxyClass.constructors.first()
+                    val inst = runCatching { ctor.newInstance(activity) }.getOrNull() ?: continue
+                    list.add(inst)
+                    WeLogger.d("WeChatSettingsManager", "nf4.g.d list armed: +\"${item.spec.title}\" size=${list.size}")
+                }
+            }
+        }.onFailure { WeLogger.e("WeChatSettingsManager", "nf4.g.d hook failed", it) }
         runCatching {
             val loaderMethod = "nf4.g".toClass().reflekt()
                 .firstMethod {
@@ -465,6 +497,8 @@ class WeChatSettingsManager(
     private fun onSettingsUiEntered(ui: Any) {
         synchronized(settingsUiLock) {
             activeSettingsUis.add(ui)
+            // run#31：缓存 activity 供 nf4.g.d 的 before-hook 构造 proxy 实例
+            if (ui is android.app.Activity) lastSettingsActivity.set(ui)
 
             if (contextGetStringUnhook != null && resourcesGetStringUnhook != null) return
 
