@@ -123,13 +123,23 @@ class WeChatSettingsManager(
 
                 // 【8.0.81 渲染链关键（nf4.g.b 反汇编实证，run#21）】
                 // 设置页组件装载：对"Repairer_Setting"名下每个类 c[0].newInstance(activity)
-                // -> if instanceOf te4.i -> map.put(instance.Z7(), instance)
+                // -> if instanceOf te4/i -> map.put(instance.Z7(), instance)
                 // 我们此前未列 Z7 白名单 -> else 分支返回 "" -> map.put("", prox)
                 // -> 空分组名条目被渲染层静默丢弃（探针 158->159 已并入仍不显示的缺口就在这）。
                 // 修法：Z7() 返回我们 spec.title（与原生分组同名机制一致），条目即获得可见分组。
                 // Z7 语义见 dexdump SettingGroupAccountInfo::Z7->String（组名源），同时兜底
                 // 其它 String 方法（M8/N8 构造期路径在前面 else 分支已安全）。
                 "Z7" -> spec.title
+
+                // 【run#29 条目转换白名单（PrefSettingListUIC$buildItemCoverts$1 反汇编实证）】
+                // 列表行构建按条目 type 分发：1->mf4/r 2->mf4/y 5->mf4/d 6->mf4/a 7->mf4/c，
+                // 其它 type 抛 IAE("buildItemCoverts is error. msg:other type") —— 我们的
+                // proxy c8() 之前落入 else 兜底返回 0，整行在 build 时被异常丢弃
+                //（children=22 屏 11 行的最终真相）。修：c8 恒返回 1（普通行转换器，
+                // 与"个人资料"等 158 个原生条目同型）。
+                "c8" -> 1
+
+                // e8/getPath 等行内文字 key 之前由 else 兜底空串，条目标题显示不受影响
 
                 // 处理开关独有方法
                 mGetSwitchState if spec.isSwitch -> {
