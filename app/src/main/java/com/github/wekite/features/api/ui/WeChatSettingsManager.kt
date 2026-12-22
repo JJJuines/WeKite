@@ -205,43 +205,33 @@ class WeChatSettingsManager(
                     //   - 非 abstract：callSuper 保留原生默认行为（o8/Y7/z8/W7 全部归位）
                     //   - abstract：维持 run#12 安全值兜底（不碰 super —— 构造期 abstract
                     //     String 方法 M8/N8 的 callSuper 会 AbstractMethodError）。
-                    // 【run#39 增强：callSuper 运行时探针 + 异常兜底】
-                    // run#38 装上 callSuper 后真机仍无行 —— 但"callSuper 实际返回什么"
-                    // 无运行时数据（若 dexmaker 的 $super$ 桥不可达/异常被吞，o8/Y7
-                    // 仍是错误值，行照样丢）。本版：
-                    //   1. 关键渲染方法（o8/Y7/z8/W7/b8/k8/e8/G/Q4）callSuper 首次调用
-                    //      打一行日志（带返回值），异常打 W 级 + 栈首行；
-                    //   2. callSuper 抛任何 Throwable → 降级到安全值（此前无兜底，
-                    //      异常会沿 handler 直接炸渲染流程）。
-                    //   3. 对已知语义的三剑客加确定性白名单（不依赖 callSuper 成败）：
-                    //      o8->true（非 FreezeFriend 恒真，越过 ve4/e 过滤）
-                    //      Y7->1（普通行类型 → mf4/r 转换器）
-                    //      z8->false（不隐藏行内容）
-                    when (method.name) {
-                        "o8" -> true
-                        "Y7" -> 1
-                        "z8" -> false
-                        else -> {
-                            val probed = method.name in probedSuperMethods
-                            val logged = probed && superCallLogProbe.add(method.name)
-                            if (!java.lang.reflect.Modifier.isAbstract(method.modifiers)) {
-                                try {
-                                    val r = ProxyBuilder.callSuper(proxy, method, *args)
-                                    if (logged) WeLogger.d(
-                                        "WeChatSettingsManager",
-                                        "probe super ${method.name}() -> $r"
-                                    )
-                                    r
-                                } catch (t: Throwable) {
-                                    if (logged || probed) WeLogger.w(
-                                        "WeChatSettingsManager",
-                                        "probe super ${method.name}() threw ${t.javaClass.name}: ${t.message?.take(120)}"
-                                    )
-                                    defaultSuperValue(method)
-                                }
-                            } else {
+                    // 【run#42：删除 o8/Y7/z8 硬编码（v40 真机"标题空白"定案）】
+                    // mf4/r.h 4c203e 反汇编：z8()==false 会走进子 View 循环，把
+                    // 标题容器(0x7f0a5af2)的每个 child setVisibility(8=GONE) →
+                    // 行渲染/点击全通但标题不可见（run#39 硬编码 z8->false 正是
+                    // 撞上这条路径；v38 走 callSuper 拿原生 true，标题可见）。
+                    // 分组头"插件"是另一行类型、不经该循环，故仍显示——与症状吻合。
+                    // 修复：非 abstract 一律 callSuper（v38 已验证），硬编码全部移除。
+                    run {
+                        val probed = method.name in probedSuperMethods
+                        val logged = probed && superCallLogProbe.add(method.name)
+                        if (!java.lang.reflect.Modifier.isAbstract(method.modifiers)) {
+                            try {
+                                val r = ProxyBuilder.callSuper(proxy, method, *args)
+                                if (logged) WeLogger.d(
+                                    "WeChatSettingsManager",
+                                    "probe super ${method.name}() -> $r"
+                                )
+                                r
+                            } catch (t: Throwable) {
+                                if (logged || probed) WeLogger.w(
+                                    "WeChatSettingsManager",
+                                    "probe super ${method.name}() threw ${t.javaClass.name}: ${t.message?.take(120)}"
+                                )
                                 defaultSuperValue(method)
                             }
+                        } else {
+                            defaultSuperValue(method)
                         }
                     }
                 }
