@@ -355,34 +355,34 @@ class WeChatSettingsManager(
                 // children 是渲染/UI集合共同数据源（2f1706 遍历处），条目必然显示。
                 // Z7()="WeKite 设置" 分组名、p8 点击开面板 均由 handler 白名单提供。
                 runCatching {
-                    val treeRootField = runCatching {
-                        currentUi.javaClass.getDeclaredField("e").apply { isAccessible = true }
+                    // run#27b：'e' 声明在 BaseSettingPrefUI（父类），MainSettingsUI 子类
+                    // getDeclaredField 拿不到 —— 沿继承链向上搜；'e' 在不同层级里还有
+                    // 同名歧义（组件树 root vs 其它），按类型 te4/i 判别（反汇编 2f172a：
+                    // .e 字段类型 Lte4/i）。用 reflekt firstField{type} 免手工遍历。
+                    val ctxActivity = currentUi as? android.app.Activity ?: return@runCatching
+                    val treeRoot = runCatching {
+                        currentUi.reflekt().firstField { type = Class.forName("te4.i"); superclass() }.get()
                     }.getOrNull() ?: run {
-                        WeLogger.w("WeChatSettingsManager", "no field 'e' on ui: ${currentUi.javaClass.declaredFields.joinToString(limit = 8) { it.name }}")
-                        return@runCatching
-                    }
-                    val tree = treeRootField.get(currentUi) ?: run {
-                        WeLogger.w("WeChatSettingsManager", "field 'e' (component tree) is null")
+                        WeLogger.w("WeChatSettingsManager", "no te4/i field on ui chain: ${currentUi.javaClass.declaredFields.joinToString(limit = 8) { "${it.name}:${it.type.simpleName}" }}")
                         return@runCatching
                     }
                     val childrenField = runCatching {
-                        tree.javaClass.getDeclaredField("e").apply { isAccessible = true }
+                        treeRoot.javaClass.getDeclaredField("e").apply { isAccessible = true }
                     }.getOrNull() ?: run {
-                        WeLogger.w("WeChatSettingsManager", "tree node has no 'e': ${tree.javaClass.declaredFields.joinToString(limit = 8) { it.name }}")
+                        WeLogger.w("WeChatSettingsManager", "tree node has no 'e': ${treeRoot.javaClass.declaredFields.joinToString(limit = 8) { "${it.name}:${it.type.simpleName}" }}")
                         return@runCatching
                     }
-                    val children = childrenField.get(tree) as? MutableList<Any?> ?: run {
-                        WeLogger.w("WeChatSettingsManager", "children not MutableList: ${childrenField.get(tree)?.javaClass}")
+                    val children = childrenField.get(treeRoot) as? MutableList<Any?> ?: run {
+                        WeLogger.w("WeChatSettingsManager", "children not MutableList: ${childrenField.get(treeRoot)?.javaClass}")
                         return@runCatching
                     }
-                    val activity = currentUi as? android.app.Activity ?: return@runCatching
                     for (item in registeredItems) {
                         val ctor = item.proxyClass.constructors.first()
-                        val inst = runCatching { ctor.newInstance(activity) }.getOrNull() ?: continue
+                        val inst = runCatching { ctor.newInstance(ctxActivity) }.getOrNull() ?: continue
                         children.add(0, inst)
-                        WeLogger.d("WeChatSettingsManager", "tree head-injected \"${item.spec.title}\" via ui.e; children=${children.size}")
+                        WeLogger.d("WeChatSettingsManager", "tree head-injected \"${item.spec.title}\" via ui te4/i; children=${children.size}")
                     }
-                }.onFailure { WeLogger.e("WeChatSettingsManager", "ui.e tree inject failed", it) }
+                }.onFailure { WeLogger.e("WeChatSettingsManager", "ui tree field inject failed", it) }
 
                 onSettingsUiEntered(currentUi)
             }
