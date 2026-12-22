@@ -123,29 +123,22 @@ class WeChatSettingsManager(
                     classSettingLocation.createInstance(spec.pageClass, spec.parentClass)
                 }
 
-                // 【run#35 终局：8.0.81 语义槽位迁移（run#34 set dump ourInst=true 后
-                // 唯一剩余的解释，getItemConvert + te4/g.p 双反汇编定位）】
-                //
-                // 方法名解析（resolveMethodNames，按 SettingGroupAccountInfo/PersonalInfo 反射）：
-                //   mGetNameResId     = "c8"  （AccountInfo 返回 int 的末位方法）
-                //   mGetGroupNameResId = "X7" （PersonalInfo 返回 Integer）
-                //
-                // 8.0.81 真实语义（te4/g.p 5754a6 / PrefSettingListUIC$getItemConvert）：
-                //   c8() = 行 TYPE（1/2/5/6/7 → 转换器 mf4/*；其它 → IAE → 行静默丢弃）
-                //   X7() = 标题 resId（→ yj5/a.r → setText；null → 行 GONE）
-                //
-                // 上游 4.07 语义：c8=nameResId、X7=groupNameResId —— 在 8.0.81 上
-                // c8() 返回合成负数 resId → getItemConvert(-2000) 抛 IAE → 行被丢弃。
-                // 这就是 run#34 实证"实例在集合/树里、无崩溃、但行不渲染"的真因。
-                // （run#29 的字面量 "c8"->1 是死代码：when 按序匹配，mGetNameResId
-                //  分支先命中；同因 "Z7"->spec.title 亦死代码，均已移除。）
-                //
+                // 【run#38 语义修正（全链反汇编定案，run#35 的"c8=行类型"是误读）：
+                // 8.0.81 真实语义（地面真值 = SettingGroupPersonalInfo）：
+                //   c8() = 标题 resId —— mf4/r.h 4c213e: title.setText(item.b8())，
+                //           b8() = getContext().getString(c8())（te4/i.b8 575af4）。
+                //           此前 8.0.81 特判返回 1 → getString(1) 拿不到 "WeKite 设置"。
+                //   X7() = 分组名/红点 resId（Integer，PersonalInfo.X7 2f3194 读字段 p）。
+                //   Y7() = 行类型（lf4/f.Y7 4ace8c 默认 return 1 → getItemConvert(1)=mf4/r）。
+                //           run#35 以为行类型在 c8 是错的；Y7 由 else 分支的 callSuper 修复。
+                //   Z7() = 分组 key 字符串（"SettingGroup_Main_XXX"），由 mGetKey 负责。
+                // 恢复与上游一致：c8→titleResId、X7→groupResId，均走负数动态 resId +
+                // getString hook 翻译，8.0.80 行为（"插件"分组 + 标题）原样还原。】
+
                 // 版本化：8.0.81+ 走新槽位；旧版保持上游语义。
-                mGetNameResId ->
-                    if (HostInfo.versionCode >= WeChatVersions.MM_8_0_81) 1 else titleResId
+                mGetNameResId -> titleResId
                 mGetGroupNameResId ->
-                    if (HostInfo.versionCode >= WeChatVersions.MM_8_0_81) titleResId
-                    else if (spec.groupTitle != null) groupResId else null
+                    if (spec.groupTitle != null) groupResId else null
 
                 // 处理开关独有方法
                 mGetSwitchState if spec.isSwitch -> {
@@ -158,25 +151,36 @@ class WeChatSettingsManager(
                 }
 
                 else -> {
-                    // 8.0.81 崩溃修复（run#12 真机 crash 日志实证）：
-                    // Proxy 父类换成抽象基座 lf4/a 后，其 <init> 在构造期就调用 abstract
-                    // String 方法（M8/N8）。旧 else 分支 callSuper → AbstractMethodError
-                    // （abstract 方法无 super 实现可调）→ MainSettingsUI 构造炸、设置页闪退。
-                    // 新策略：未列入白名单的方法按返回类型给安全值，不再碰 super：
-                    //   - boolean/Boolean -> false；数字 -> 0；String -> ""（微信侧是
-                    //     Intrinsics 参数检查与 key/名称消费，空串/null 均被正常路径消化，
-                    //     具体见 lf4/f.<init> 调用面的 dexdump：N8/M8 返回值仅进日志/判空）
-                    //   - void -> null；引用类型优先 null。
-                    // 唯一保留 callSuper 的是 mOnClick（p8）——那不在构造期路径上。
-                    when (method.returnType) {
-                        java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> false
-                        java.lang.Integer.TYPE, java.lang.Integer::class.java, java.lang.Long.TYPE -> 0
-                        java.lang.Short.TYPE -> 0.toShort()
-                        java.lang.Character.TYPE -> ' '
-                        java.lang.Float.TYPE -> 0f
-                        java.lang.Double.TYPE -> 0.0
-                        java.lang.String::class.java -> ""
-                        else -> null
+                    // 【run#38 终局修复："行不渲染"双重真因（全链反汇编 + v37 chain dump 实证）】
+                    //
+                    // ProxyBuilder 会把基类全部（含已有实现的）非 final 方法覆写成转发
+                    // handler —— 此前 else 统一给"安全值"，等于把一批原生默认实现篡改：
+                    //   o8()Z   te4/i 5759f8 默认 !(this instanceof FreezeFriend)=true
+                    //           → 被 else 打成 false → ve4/e.onCreate 5b51f0 的
+                    //             `if (item.o8()) list.add(...)` 把行直接过滤（第一死因）
+                    //   Y7()I   lf4/f 4ace8c 默认 return 1（行类型 → mf4/r 转换器）
+                    //           → 被 else 打成 0 → getItemConvert(0) "other type" 空
+                    //             转换器（第二死因）
+                    //   z8()Z   lf4/f —— false 会把行内容子 View 全部 setVisibility(GONE)
+                    //   W7()Z   te4/i 默认 true（展示开关）
+                    //
+                    // 修法：未列入业务白名单的方法按"是否 abstract"分流：
+                    //   - 非 abstract：callSuper 保留原生默认行为（o8/Y7/z8/W7 全部归位）
+                    //   - abstract：维持 run#12 安全值兜底（不碰 super —— 构造期 abstract
+                    //     String 方法 M8/N8 的 callSuper 会 AbstractMethodError）。
+                    if (!java.lang.reflect.Modifier.isAbstract(method.modifiers)) {
+                        ProxyBuilder.callSuper(proxy, method, *args)
+                    } else {
+                        when (method.returnType) {
+                            java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> false
+                            java.lang.Integer.TYPE, java.lang.Integer::class.java, java.lang.Long.TYPE -> 0
+                            java.lang.Short.TYPE -> 0.toShort()
+                            java.lang.Character.TYPE -> ' '
+                            java.lang.Float.TYPE -> 0f
+                            java.lang.Double.TYPE -> 0.0
+                            java.lang.String::class.java -> ""
+                            else -> null
+                        }
                     }
                 }
             }
