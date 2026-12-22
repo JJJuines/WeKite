@@ -395,20 +395,25 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
             level = 1
             groupTitle = "插件"
             pageClass = SettingGroupMain::class.java
-            // 【run#36 终局：frontItem 槽位迁移（nf4.g.d 链式组装反汇编 + 17 子项离线推导）】
-            // 8.0.81 的 children 是 frontItem 单链：map[null]→搜索栏→个人资料→…
-            // →Other→Plugin→Help→About→ExitAccount→Bottom(链尾)。
-            // 上游槽位 SettingAdditionHeaderSearch(搜索栏) 在 8.0.81 被原生
-            // SettingGroupPersonalInfo 占用 —— 我们的 put 与之相撞，原生后写者胜，
-            // 我们成孤儿项被 checkSize 静默丢弃（33 版"行不渲染"的最终真因）。
-            // 修：8.0.81 上 frontItem 指链尾 SettingAdditionBottom（无人认领的槽），
-            // 条目追加为最后一行；childClass(插前钩)同版停用，避免把原生链改乱。
-            parentClass = if (HostInfo.versionCode >= WeChatVersions.MM_8_0_81)
-                Class.forName("com.tencent.mm.plugin.setting.ui.setting_new.settings.SettingAdditionBottom")
-            else SettingAdditionHeaderSearch::class.java
-            childClass = if (HostInfo.versionCode >= WeChatVersions.MM_8_0_81)
-                null
-            else SettingGroupPersonalInfo::class.java
+            // 【run#40：位置迁移（真机 v38 实证条目已显示在链尾"退出登录"之后，
+            // 唯余位置问题）——恢复上游 8.0.80 双槽插队机制，目标=搜索栏正下方】
+            //
+            // 链结构（nf4.g.d 的 map[frontItem]=item，v38 chain dump 实证）：
+            //   map[null]=搜索栏(1) map[搜索栏]=个人资料(2) map[个人资料]=账号安全(3)
+            //   … map[切换账号]=退出登录(20) map[退出登录]=AdditionBottom(21)
+            //
+            //   - parentClass(我们的 frontItem)=SettingAdditionHeaderSearch：
+            //     我们 put map[搜索栏]=Proxy。原生个人资料的 a8 被 childClass 钩改
+            //     为 u(Main,Proxy)，它 put map[Proxy]=个人资料 —— 不再与我们抢
+            //     map[搜索栏] 槽（run#36 的"原生后写者胜丢孤儿"撞车就此消除）。
+            //   - 遍历时我们排 children[0]（nf4.g.c 首插），整链 22 项完整：
+            //     搜索栏 → WeKite 设置 → 个人资料 → … → 链尾，无孤儿无断链。
+            //   - 渲染位置 = 第 2 行（搜索栏正下方），与 8.0.80 目标截图一致。
+            //
+            // run#36 曾链尾挂靠的原因（当时行不显示没法验证插队）已由
+            // run#38（o8/Y7/c8 恢复）与 run#39（callSuper 探针）解决，特判回滚。
+            parentClass = SettingAdditionHeaderSearch::class.java
+            childClass = SettingGroupPersonalInfo::class.java
             onClick = { openSettingsDialog(it) }
         }
 
