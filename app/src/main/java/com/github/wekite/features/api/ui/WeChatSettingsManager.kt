@@ -268,7 +268,7 @@ class WeChatSettingsManager(
                 if (key != "Repairer_Setting") return@hookAfterDirectly
                 val origSet = result as? Set<*> ?: return@hookAfterDirectly
                 val merged = LinkedHashSet<Any>(origSet.size + registeredItems.size)
-                merged.addAll(origSet)
+                for (e in origSet) merged.add(e ?: continue)
                 for (item in registeredItems) merged.add(item.proxyClass)
                 result = merged
                 WeLogger.d("WeChatSettingsManager", "d(RRepairer_Setting) merged ${origSet.size} -> ${merged.size}")
