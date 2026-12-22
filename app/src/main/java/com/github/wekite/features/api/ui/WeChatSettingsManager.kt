@@ -246,6 +246,37 @@ class WeChatSettingsManager(
             }
         }
 
+        // 【run#23 终局修复：设置页装载不走 c()/a()】
+        // nf4.g.b(AppCompatActivity)HashMap 反汇编（classes.dex, 0x4dec90）逐指令实证：
+        //   new x84.h() → w84/a.d("Repairer_Setting") → Set<Class> → 对每个类
+        //   constructors[0].newInstance(activity) → if instanceOf te4/i →
+        //   map.put(inst.Z7(), inst) —— 组件以自身 Z7() 作 map key 装载。
+        // 上两轮 hook 的 c() 是另一个消费方（探针 fire 但条目不显示的真因）。
+        // 真靶心：w84/a.d(String)。在 d("Repairer_Setting") 返回的 Set 上并入
+        // 我们的 proxyClass —— b() 会照常 newInstance（我们的构造器是
+        // (AppCompatActivity)，与 constructors[0] 匹配），Z7() 由 handler
+        // 白名单返回 "WeKite 设置"（run#22 已接），条目即进入渲染 map。
+        val dCandidate = classSettingItemClassesProvider.reflekt().firstMethodOrNull {
+            name = "d"
+            parameters(java.lang.String::class.java)
+            returnType = java.util.Set::class.java
+            superclass()
+        }
+        if (dCandidate != null) {
+            dCandidate.self.hookAfterDirectly {
+                val key = args.getOrNull(0) as? String
+                if (key != "Repairer_Setting") return@hookAfterDirectly
+                val origSet = result as? Set<*> ?: return@hookAfterDirectly
+                val merged = LinkedHashSet<Any>(origSet.size + registeredItems.size)
+                merged.addAll(origSet)
+                for (item in registeredItems) merged.add(item.proxyClass)
+                result = merged
+                WeLogger.d("WeChatSettingsManager", "d(RRepairer_Setting) merged ${origSet.size} -> ${merged.size}")
+            }
+        } else {
+            WeLogger.w("WeChatSettingsManager", "w84/a.d(String) not found via reflekt; settings entry will miss")
+        }
+
         classBaseSettingPrefUI.reflekt()
             .firstMethod { name = "superImportUIComponents" }
             .hookAfterDirectly {
