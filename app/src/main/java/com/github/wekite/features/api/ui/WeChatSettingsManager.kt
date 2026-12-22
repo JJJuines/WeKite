@@ -381,11 +381,27 @@ class WeChatSettingsManager(
                 val currentUi = thisObject!!
                 if (!isSupportedSettingsUi(currentUi)) return@hookAfterDirectly
 
+                // run#33：HashSet 元素实为 UIComponent 实例（含历史遗留 Class），用 Any? 视图接住两者
                 @Suppress("UNCHECKED_CAST")
-                val layoutComponentSet = args[0] as? HashSet<Class<*>> ?: return@hookAfterDirectly
+                val layoutComponentSet = args[0] as? HashSet<Any?> ?: return@hookAfterDirectly
 
+                // 【run#33 终局修复：uiComponents HashSet 里是 UIComponent 实例，不是 Class】
+                // UIComponentActivity.getUiComponents() = this.uiComponents:HashSet（3ff7bc 实证）。
+                // BaseSettingPrefUI.onCreate 收集循环（0012-0032）从该 HashSet 抽 te4/i 实例
+                // → list → nf4.g.d(root,list) → 前台表 → 渲染。
+                // 上游（及此前所有版本）塞的是 proxyClass（Class 对象）——HashSet 元素是实例，
+                // Class 对象 instanceof te4/i 永假 → 条目从未进入收集循环。这是从 4.07 就存在的
+                // latent bug：旧版微信走 legacy SettingsUI 注入路径绕开了此循环，8.0.81 legacy
+                // 死亡（SettingsUI 类已删）后 bug 显形。修：add 实例。
                 for (item in registeredItems) {
                     layoutComponentSet.add(item.proxyClass)
+                    runCatching {
+                        val ctor = item.proxyClass.constructors.first()
+                        val inst = ctor.newInstance(currentUi)
+                        if (layoutComponentSet.add(inst)) {
+                            WeLogger.d("WeChatSettingsManager", "uiComponents instance armed: \"${item.spec.title}\" set=${layoutComponentSet.size}")
+                        }
+                    }.onFailure { WeLogger.w("WeChatSettingsManager", "instance arm failed: ${it.message}") }
                 }
 
                 // 【run#27 Java 层直取组件树（nf4.g.c / w84.a.d native hook 不 fire 的绕行终案）】
