@@ -394,6 +394,33 @@ class WeChatSettingsManager(
                     }
                 }.onFailure { WeLogger.e("WeChatSettingsManager", "ui tree field inject failed", it) }
 
+                // 【run#30 行可见性白名单手术（te4/g.p 反汇编 575424-57546c 终局实证）】
+                // 行构建漏斗最后一级：te4.g.p 中
+                //   if (activity.g != null && !g.contains(item.Z7()) && g.isNotEmpty())
+                //     → g.remove(item.Z7()) + itemView.post(重排)   ← 条目从列表被删除
+                // BaseSettingPrefUI.g 是"行可见名单"。我们的 Z7="WeKite 设置" 不在 g →
+                // 条目虽然进了 children(22) 但在行绑定时被 remove 丢弃——这就是
+                // children=22 屏 11 行的最终真相。修法：把每个注册条目的 Z7 名
+                //（= spec.title）add 进 g 白名单；若 g 为空则先填我们的（空表语义=
+                // 不过滤，只加不减，不破坏原生行为）。
+                runCatching {
+                    val gListField = runCatching {
+                        currentUijavaClassField(currentUi, "g")
+                    }.getOrNull() ?: run {
+                        WeLogger.w("WeChatSettingsManager", "field g (visible-list) missing on ui chain")
+                        return@runCatching
+                    }
+                    val gList = gListField.get(currentUi) as? MutableList<Any?> ?: run {
+                        WeLogger.w("WeChatSettingsManager", "g field not MutableList: ${gListField.get(currentUi)?.javaClass}")
+                        return@runCatching
+                    }
+                    for (item in registeredItems) {
+                        val z7Name = item.spec.title
+                        if (!gList.contains(z7Name)) gList.add(z7Name)
+                    }
+                    WeLogger.d("WeChatSettingsManager", "visible-list armed: size=${gList.size} head=${gList.take(3)}")
+                }.onFailure { WeLogger.e("WeChatSettingsManager", "visible-list surg failed", it) }
+
                 onSettingsUiEntered(currentUi)
             }
 
@@ -410,6 +437,19 @@ class WeChatSettingsManager(
     private fun isSupportedSettingsUi(ui: Any): Boolean {
         val name = ui.javaClass.name
         return name.endsWith("MainSettingsUI") || name.endsWith("CommonSettingsUI")
+    }
+
+    /** run#30：沿继承链向上查找声明字段（g/f 等‘e’都声明在父类 BaseSettingPrefUI 上）。 */
+    private fun currentUijavaClassField(ui: Any, fieldName: String): java.lang.reflect.Field? {
+        var c: Class<*>? = ui.javaClass
+        while (c != null) {
+            runCatching { c.getDeclaredField(fieldName) }.getOrNull()?.let {
+                it.isAccessible = true
+                return it
+            }
+            c = c.superclass
+        }
+        return null
     }
 
     // 进入设置页时**幂等**确保 getString Hook 在位，而不依赖 activeSettingsUis 的数量。
