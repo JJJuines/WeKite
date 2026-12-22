@@ -6,7 +6,9 @@
 >
 > 🤖 **本项目由 AI 编写**。
 >
-> ✅ **编译状态：CI 构建成功（最近一次：2026-11-14，v4.00）**
+> ✅ **编译状态：CI 构建成功（最近一次：2026-12-22，v4.08-81）**
+>
+> 🆕 **新版适配：微✉️ 8.0.81（versionCode 3240）已完整适配**，重点适配了 8.0.81 重构后的全新设置页架构：「WeKite 设置」入口位于设置页搜索框正下方「插件」分组，真机验证通过。详见 [Releases 更新说明](https://github.com/JJJuines/WeKite/releases)。
 >
 > - **LSPosed 版本**：APK 已签名，可安装测试（见下方安装说明）
 > - **Zygisk 版本**：模块包可用，支持 Magisk / KernelSU（见下方安装说明）
@@ -228,16 +230,36 @@ WeKite 是一套针对微✉️的模块化增强方案：**64 个可开关功�
 | 莫奈引擎 | 按「设置 → 自定义颜色 / 动态壁纸取色 / 种子颜色 / 调色板样式 / 颜色规格」里配好的配色，给微信原生组件上色（输入框、按钮、卡片、图标等）。**想让配色作用于微信本身，需要打开「设置 → 同时对微信生效」。** 它是常驻组件，本身没有开关。 |
 | 隐藏联系人通知抑制 | 被隐藏联系人的新消息通知在 push 进程里就被拦掉，避免"界面藏了、通知还在弹"。随「隐藏联系人」开关自动生效。 |
 
+## 📝 最近更新
+
+### v4.08-81（2026-12-22）
+
+**微✉️ 8.0.81 完整适配版**。经过全链逆向分析 8.0.81 重构后的设置页架构（setting_new），完成以下适配与修复：
+
+**设置入口（重点）**
+- 全新适配 8.0.81 设置页：「WeKite 设置」入口位于设置页搜索框正下方「插件」分组，与 8.0.80 版式一致，标题 / 箭头 / 点击打开全部正常（真机验证通过）
+
+**稳定性修复**
+- 修复 8.0.81 上打开设置页闪退（Proxy 构造期 abstract 方法调用）
+- 修复设置条目注入后不渲染（o8 / Y7 被 Proxy 误改写导致行被过滤 / 丢转换器）
+- 修复条目标题空白（z8 与渲染器隐藏循环冲突导致文字 GONE）
+- Proxy 转发按 abstract 分流（callSuper / 安全值），不再破坏基类原生行为
+
+**工程**
+- 修复 star-projection 编译错误与 CI 闸门退出码
+
+完整信息见 [Releases](https://github.com/JJJuines/WeKite/releases)。
+
 ## 📥 安装
 
-> ✅ **LSPosed 版本已可安装使用**（从 [Releases](https://github.com/SymonChu/WeKite/releases) 下载）。
+> ✅ **LSPosed 版本已可安装使用**（从 [Releases](https://github.com/JJJuines/WeKite/releases) 下载）。
 
 ### 方式一：LSPosed（Xposed 模式）
 
 **适用**：已安装 LSPosed 框架的设备
 
 1. 安装 [LSPosed](https://github.com/LSPosed/LSPosed) 框架（Android 8.0+）
-2. 从 [Releases](https://github.com/SymonChu/WeKite/releases) 下载 APK 并安装
+2. 从 [Releases](https://github.com/JJJuines/WeKite/releases) 下载 APK 并安装
 3. 打开 LSPosed → 模块 → 启用 WeKite
 4. 勾选作用域：**微✉️（com.tencent.mm）**
 5. 完全退出微✉️并重新打开
@@ -246,7 +268,7 @@ WeKite 是一套针对微✉️的模块化增强方案：**64 个可开关功�
 
 **注意事项**：
 
-- 支持微✉️ 8.0.65 ~ 8.0.80（更高版本未经测试，出锚点问题时模块会在设置里报告）
+- 支持微✉️ 8.0.65 ~ 8.0.81（8.0.81 为最新适配版本，真机验证通过；更高版本未经测试，出锚点问题时模块会在设置里报告）
 - 需在 LSPosed 中启用模块并勾选作用域，否则功能不生效
 - 部分功能修改微✉️界面，重启微✉️后生效
 
@@ -254,7 +276,7 @@ WeKite 是一套针对微✉️的模块化增强方案：**64 个可开关功�
 
 **适用**：已 Root 且启用 Zygisk 的设备（Magisk 或 KernelSU）
 
-1. 从 [Releases](https://github.com/SymonChu/WeKite/releases) 下载 `WeKite-*-release.zip`（Zygisk 模块包）
+1. 从 [Releases](https://github.com/JJJuines/WeKite/releases) 下载 `WeKite-*-release.zip`（Zygisk 模块包）
 2. 在 Magisk / KernelSU 中刷入模块
 3. 重启设备
 4. 打开 Root 管理器中的 WeKite 模块 WebUI，为微✉️打开注入开关
@@ -278,7 +300,7 @@ WeKite 是一套针对微✉️的模块化增强方案：**64 个可开关功�
 
 ```bash
 # 克隆（含子模块）
-git clone https://github.com/SymonChu/WeKite.git --recursive
+git clone https://github.com/JJJuines/WeKite.git --recursive
 cd WeKite
 
 # 构建 Xposed APK（release）
@@ -304,7 +326,7 @@ A: LSPosed 模式需在 LSPosed 中启用模块并勾选微✉️作用域；Zyg
 A: 依次检查：① LSPosed 里是否已启用模块并勾选了微✉️作用域；② 是否完全退出微✉️再重新打开（界面类功能基本都需要重启微信）；③ 该功能是否有额外前提 —— 例如「AI 聊天助手」需要先填接口地址与 Key，「自动回复」还需要打开全局总闸。
 
 **Q: 支持国内版微✉️吗？**
-A: 核心功能（Xposed 模式）支持 8.0.65~8.0.80 全部版本。
+A: 核心功能（Xposed 模式）支持 8.0.65~8.0.81 全部版本（8.0.81 为 v4.08-81 新适配，真机验证通过）。
 
 **Q: 会不会上传我的聊天记录？**
 A: 不会。模块不联网上传任何数据。只有你自己开启的 AI 功能会发请求，且消息只会发往你在设置里填写的地址。
@@ -328,3 +350,5 @@ A: 设置 → 日志 Tab 里有「运行日志」与「崩溃日志」，可直�
 - [WeKit](https://github.com/cwuom/WeKit) — WeKit 原始上游
 - [WechatMonet](https://github.com/SaiOogcn/WechatMonet) — Overlay 主题参考
 - [WAuxiliary](https://github.com/HdShare/WAuxiliary_Public) · [QAuxiliary](https://github.com/cinit/QAuxiliary) · [FingerprintPay](https://github.com/eritpchy/FingerprintPay)
+
+> AI生成
