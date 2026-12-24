@@ -2,4 +2,7 @@
     <string name="app_name">WeKite</string>
     <string name="app_description">WeChat, now with superpowers</string>
     <string name="res_inject_success">Resources injection success</string>
+    <!-- 【run#47】设置页分组头：微信设置项 X7() 槽的真实 resId（模块资源注入宿主后原生可查，
+         不受微信 AOT/云配置编译内联影响；文本与 spec.groupTitle 运行时校验一致才启用） -->
+    <string name="wekite_settings_group_name">插件</string>
 </resources>
