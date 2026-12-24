@@ -106,6 +106,9 @@ class WeChatSettingsManager(
     // 【run#43】getString miss 诊断：负数动态 id 未命中时打日志（限 8 次）
     private val strMissLogProbe = java.util.concurrent.atomic.AtomicInteger(0)
 
+    // 【run#45】b8 字面量返回打点（限 3 次）
+    private val titleB8LogProbe = java.util.concurrent.atomic.AtomicInteger(0)
+
     /** 【run#39】callSuper 不可用（abstract / 异常降级）时的安全值兜底。 */
     private fun defaultSuperValue(method: java.lang.reflect.Method): Any? =
         when (method.returnType) {
@@ -183,6 +186,23 @@ class WeChatSettingsManager(
                 // 处理开关独有方法
                 mGetSwitchState if spec.isSwitch -> {
                     spec.switchState?.invoke() ?: false
+                }
+
+                // 【run#45 终局修复：标题直接返回字面量（不再依赖 resId 翻译链）】
+                // 12-24 设备复现"标题+分组头全空白"定案：c8()->-2000 正常、
+                // b8() 被调用但 Context.getString 与 ResourceHelper.getString
+                // 两个 hook 均零命中（miss 探针亦零输出）——微信两天内在设备上
+                // 完成后台 AOT/云配置编译，b8() 内部的 getString 调用被内联进
+                // 编译代码，方法级 hook 被整个绕过；未知负数 resId 落到真实
+                // Resources 查询 → 空串/异常被上游吞 → 条目在、文字丢。
+                // 修法：b8（te4/i.b8 = getContext().getString(c8())，标题 getter）
+                // 在 handler 直接返回 spec.title 字面量。动态代理类是运行期新鲜
+                // dex，永不被 AOT 内联，翻译链依赖归零。
+                "b8" -> {
+                    if (titleB8LogProbe.incrementAndGet() <= 3) {
+                        WeLogger.d(TAG, "b8 literal -> \"${spec.title}\"")
+                    }
+                    spec.title
                 }
 
                 mGetSwitchProperty if spec.isSwitch -> {
