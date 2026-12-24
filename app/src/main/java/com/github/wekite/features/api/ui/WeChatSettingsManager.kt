@@ -109,6 +109,9 @@ class WeChatSettingsManager(
     // 【run#45】b8 字面量返回打点（限 3 次）
     private val titleB8LogProbe = java.util.concurrent.atomic.AtomicInteger(0)
 
+    // 【run#46】原生分组名真实 resId（懒解析自原生 SettingGroupPlugin 实例，X7 优先返回）
+    @Volatile private var nativeGroupResId: Int? = null
+
     /** 【run#39】callSuper 不可用（abstract / 异常降级）时的安全值兜底。 */
     private fun defaultSuperValue(method: java.lang.reflect.Method): Any? =
         when (method.returnType) {
@@ -176,9 +179,22 @@ class WeChatSettingsManager(
                     titleResId
                 }
                 mGetGroupNameResId -> {
-                    val r = if (spec.groupTitle != null) groupResId else null
+                    // 【run#46：优先返回原生真实 resId，回退合成负数 id】
+                    // 12-24 定案：微信后台 AOT/云配置编译把消费 X7 的 getString 调用内联，
+                    // 方法级 getString hook 被整个绕过 —— 合成负数 id 落到真实 Resources
+                    // 查询得空串，分组头「插件」空白。真实 resId（解析自原生
+                    // SettingGroupPlugin 实例，见 nf4.g.d 钩子内 run#46 解析逻辑）
+                    // 无论调用点是否被内联都能原生渲染；解析失败则回退合成 id（现状，无回归）。
+                    val r = if (spec.groupTitle != null) (nativeGroupResId ?: groupResId) else null
                     groupGetLogProbe.incrementAndGet().let { n ->
-                        if (n <= 3) WeLogger.d("WeChatSettingsManager", "probe X7() -> $r")
+                        if (n <= 3) WeLogger.d(
+                            "WeChatSettingsManager",
+                            "probe X7() -> $r (" + when {
+                                nativeGroupResId != null -> "native"
+                                r != null -> "synthetic"
+                                else -> "null"
+                            } + ")"
+                        )
                     }
                     r
                 }
@@ -406,6 +422,46 @@ class WeChatSettingsManager(
                     val inst = runCatching { ctor.newInstance(activity) }.getOrNull() ?: continue
                     list.add(inst)
                     WeLogger.d("WeChatSettingsManager", "nf4.g.d list armed: +\"${item.spec.title}\" size=${list.size}")
+                }
+
+                // 【run#46：懒解析原生「插件」分组名真实 resId（AOT 内联终局修复之一）】
+                // 组件全列表此刻就绪（chain dump 实证含原生 SettingGroupPlugin 实例）：
+                // 找到该实例 → 反射调其 X7() 拿真实 resId → 用 lastSettingsActivity 的
+                // getString 验证文本与 spec.groupTitle 一致才缓存。X7 分支优先返回它，
+                // 真实 id 无论调用点是否被 AOT 内联都能原生渲染；解析失败/文本不符
+                // → 回退合成负数 id（维持现状，无回归）。
+                if (nativeGroupResId == null) {
+                    runCatching {
+                        val groupTitle = registeredItems.firstNotNullOfOrNull { it.spec.groupTitle }
+                        if (groupTitle == null) return@runCatching
+                        val pluginInst = list.firstOrNull { e ->
+                            e != null && e !is Class<*> &&
+                                    e.javaClass.simpleName.let { it == "SettingGroupPlugin" || it.endsWith("Plugin") }
+                        } ?: run {
+                            WeLogger.w("WeChatSettingsManager", "run#46: no native Plugin item in component list")
+                            return@runCatching
+                        }
+                        val x7Method = pluginInst.javaClass.methods.firstOrNull {
+                            it.name == mGetGroupNameResId && it.parameterCount == 0
+                        } ?: run {
+                            WeLogger.w("WeChatSettingsManager", "run#46: native X7 method not found")
+                            return@runCatching
+                        }
+                        val rawResId = (runCatching { x7Method.invoke(pluginInst) }.getOrNull() as? Number)?.toInt()
+                        if (rawResId == null) {
+                            WeLogger.w("WeChatSettingsManager", "run#46: native X7 returned null")
+                            return@runCatching
+                        }
+                        val verifyText = runCatching { lastSettingsActivity.get()?.getString(rawResId) }.getOrNull()
+                        if (verifyText == groupTitle) {
+                            nativeGroupResId = rawResId
+                            WeLogger.d("WeChatSettingsManager", "run#46: native group resId resolved=0x${Integer.toHexString(rawResId)} text=\"$verifyText\"")
+                        } else {
+                            WeLogger.w("WeChatSettingsManager", "run#46: native X7 text mismatch \"$verifyText\" != \"$groupTitle\"; keep synthetic")
+                        }
+                    }.onFailure {
+                        WeLogger.w("WeChatSettingsManager", "run#46 resolve failed: ${it.message?.take(120)}")
+                    }
                 }
                 // 【run#37 运行时 map 终态探针（链式组装前快照）】
                 // dump 入参 list 里每个 te4/i 的 (a8().a 简名, a8().b 简名)——
