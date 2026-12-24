@@ -103,6 +103,9 @@ class WeChatSettingsManager(
     private val groupGetLogProbe = java.util.concurrent.atomic.AtomicInteger(0)
     private val strHitLogProbe = java.util.concurrent.atomic.AtomicInteger(0)
 
+    // 【run#43】getString miss 诊断：负数动态 id 未命中时打日志（限 8 次）
+    private val strMissLogProbe = java.util.concurrent.atomic.AtomicInteger(0)
+
     /** 【run#39】callSuper 不可用（abstract / 异常降级）时的安全值兜底。 */
     private fun defaultSuperValue(method: java.lang.reflect.Method): Any? =
         when (method.returnType) {
@@ -623,7 +626,18 @@ class WeChatSettingsManager(
                 contextGetStringUnhook = Context::class.reflekt()
                     .firstMethod { name = "getString"; parameters(Int::class) }
                     .hookBeforeDirectly {
-                        val hit = stringPool[args[0] as Int]
+                        val id = args[0] as Int
+                        val hit = stringPool[id]
+                        // 【run#43 诊断：12-24 设备环境复现“标题/分组全空白”（c8/X7 探针正常、
+                        // b8 返回空、hit 零命中）——区分“hook 未被调”还是“pool 未命中”：
+                        // 对负数动态 id（-3000..-2000）打 miss 日志，含池快照与实例指纹】
+                        if (id in -3000..-2000) {
+                            val n = strMissLogProbe.incrementAndGet()
+                            if (n <= 8) WeLogger.d(
+                                "WeChatSettingsManager",
+                                "probe ctx.getString id=$id hit=${hit != null} pool=${stringPool.keys} mgr@${Integer.toHexString(System.identityHashCode(this@WeChatSettingsManager))}"
+                            )
+                        }
                         if (hit != null) {
                             strHitLogProbe.incrementAndGet().let { n ->
                                 if (n <= 5) WeLogger.d(
